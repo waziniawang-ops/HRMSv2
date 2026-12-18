@@ -17,6 +17,8 @@ interface VerifyResult {
 }
 
 const MODELS_URL = `${import.meta.env.BASE_URL}models`
+// Frontend and backend are separate services on Render — never post to a relative URL.
+const API_BASE = import.meta.env.VITE_API_URL || '/api/v1'
 const RESULT_DISPLAY_MS = 4000
 const NO_MATCH_DISPLAY_MS = 2500
 const DEBOUNCE_DETECT_MS = 1200  // wait for stable face before calling API
@@ -141,7 +143,7 @@ export default function Kiosk() {
       }
 
       const descriptor = Array.from(detection.descriptor)
-      const { data } = await axios.post<VerifyResult>('/api/v1/attendance/verify/', { descriptor })
+      const { data } = await axios.post<VerifyResult>(`${API_BASE}/attendance/verify/`, { descriptor })
 
       setResult(data)
       setKioskState(data.match ? 'result' : 'no_match')
@@ -210,9 +212,12 @@ export default function Kiosk() {
           </div>
         )}
 
-        {/* Camera + overlay */}
-        {(kioskState === 'scanning' || kioskState === 'verifying' || kioskState === 'result' || kioskState === 'no_match') && (
-          <div className="flex flex-col items-center gap-6 w-full max-w-2xl">
+        {/* Camera + overlay — ALWAYS in the DOM so videoRef exists when the stream
+            is attached (during 'starting_camera'). Visibility toggled via CSS only. */}
+        {(() => {
+          const cameraVisible = kioskState === 'scanning' || kioskState === 'verifying' || kioskState === 'result' || kioskState === 'no_match'
+          return (
+          <div className={cameraVisible ? 'flex flex-col items-center gap-6 w-full max-w-2xl' : 'hidden'}>
             {/* Video frame */}
             <div className="relative rounded-2xl overflow-hidden bg-gray-900 shadow-2xl border-2 border-gray-700 w-full">
               <video
@@ -303,7 +308,8 @@ export default function Kiosk() {
               </div>
             )}
           </div>
-        )}
+          )
+        })()}
       </div>
     </div>
   )
