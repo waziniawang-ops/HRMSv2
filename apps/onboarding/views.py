@@ -9,8 +9,7 @@ from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRMaker, IsHRChecker, IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
 from apps.accounts.guards import OwnRecordsMixin
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import OnboardingTemplate, OnboardingCase, OnboardingTask, OnboardingDocument
 from .serializers import (
     OnboardingTemplateSerializer, OnboardingCaseSerializer,
@@ -152,31 +151,15 @@ class OnboardingCaseViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('ONBOARDING_CASE_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'OnboardingCase', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'ONBOARDING_CASE_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('ONBOARDING_CASE_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'ONBOARDING_CASE_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('ONBOARDING_CASE_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'ONBOARDING_CASE_APPROVAL', obj)
 
 
 class OnboardingTaskViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):

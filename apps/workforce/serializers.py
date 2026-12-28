@@ -75,25 +75,41 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
 class LeaveRequestSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
+    # Where its approval stands: SUBMITTED, IN_REVIEW, RETURNED… or null if never sent.
+    approval_status = serializers.CharField(source='workflow_request.status', read_only=True, default=None)
 
     class Meta:
         model = LeaveRequest
         fields = [
             'id', 'employee', 'employee_name', 'leave_type', 'leave_type_name',
-            'start_date', 'end_date', 'days_requested', 'reason', 'status',
+            'start_date', 'end_date', 'days_requested', 'reason', 'status', 'approval_status',
             'reviewed_by', 'reviewed_at', 'review_notes', 'created_at', 'updated_at',
         ]
         read_only_fields = ['review_notes', 'id', 'status', 'reviewed_by', 'reviewed_at', 'created_at', 'updated_at']
 
+    def validate(self, data):
+        def value(name):
+            return data.get(name, getattr(self.instance, name, None))
+
+        start, end, days = value('start_date'), value('end_date'), value('days_requested')
+        if end < start:
+            raise serializers.ValidationError({'end_date': ['The end date is before the start date.']})
+        if days <= 0:
+            raise serializers.ValidationError({'days_requested': ['Must be more than zero.']})
+        if days > (end - start).days + 1:
+            raise serializers.ValidationError({'days_requested': ['More days than the dates cover.']})
+        return data
+
 
 class OvertimeRequestSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
+    approval_status = serializers.CharField(source='workflow_request.status', read_only=True, default=None)
 
     class Meta:
         model = OvertimeRequest
         fields = [
             'id', 'employee', 'employee_name', 'date', 'hours_requested', 'hours_approved',
-            'reason', 'status', 'approved_by', 'approved_at', 'created_at',
+            'reason', 'status', 'approval_status', 'approved_by', 'approved_at', 'created_at',
         ]
         read_only_fields = ['id', 'status', 'hours_approved', 'approved_by', 'approved_at', 'created_at']
 

@@ -26,7 +26,7 @@ interface Job {
 }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 
 const emptyFamilyForm = { code: '', name: '', description: '' }
 const emptyJobForm = { job_code: '', job_title: '', job_family: '', description: '', is_active: 'true' }

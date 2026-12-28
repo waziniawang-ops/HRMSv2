@@ -6,9 +6,7 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsTalentCommittee, IsManagerOrAbove
 from apps.audit.utils import log_action
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.models import WorkflowRequest
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import (
     SuccessionPlan, SuccessorNomination, TalentPool, TalentProfile,
     DevelopmentPlan, DevelopmentActivity, CriticalRole,
@@ -53,36 +51,15 @@ class SuccessionPlanViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('SUCCESSION_PLAN_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'SuccessionPlan', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'SUCCESSION_PLAN_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('SUCCESSION_PLAN_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = SuccessionPlan.STATUS_APPROVED
-            obj.approved_by = request.user
-            obj.approved_at = timezone.now()
-            obj.save(update_fields=['status', 'approved_by', 'approved_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'SUCCESSION_PLAN_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('SUCCESSION_PLAN_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'SUCCESSION_PLAN_APPROVAL', obj)
 
 
 class SuccessorNominationViewSet(AuditMixin, ModelViewSet):
@@ -103,31 +80,15 @@ class TalentPoolViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('TALENT_POOL_NOMINATION')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'TalentPool', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'TALENT_POOL_NOMINATION', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TALENT_POOL_NOMINATION')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'TALENT_POOL_NOMINATION', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TALENT_POOL_NOMINATION')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'TALENT_POOL_NOMINATION', obj)
 
 
 class TalentProfileViewSet(AuditMixin, ModelViewSet):
@@ -147,32 +108,15 @@ class TalentProfileViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('TALENT_PROFILE_REVIEW')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'TalentProfile', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'TALENT_PROFILE_REVIEW', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TALENT_PROFILE_REVIEW')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'TALENT_PROFILE_REVIEW', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TALENT_PROFILE_REVIEW')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return reject_record(request, 'TALENT_PROFILE_REVIEW', obj)
     @action(detail=False, methods=['get'])
     def nine_box_grid(self, request):
         profiles = TalentProfile.objects.select_related(
@@ -222,7 +166,7 @@ class DevelopmentActivityViewSet(AuditMixin, ModelViewSet):
     def mark_complete(self, request, pk=None):
         activity = self.get_object()
         activity.status = DevelopmentActivity.STATUS_COMPLETED
-        activity.completed_at = timezone.now().date()
+        activity.completed_at = timezone.localdate()
         activity.outcome_notes = request.data.get('outcome_notes', '')
         activity.save()
         return Response(DevelopmentActivitySerializer(activity).data)

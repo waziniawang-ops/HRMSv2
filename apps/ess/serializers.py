@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
+from .profile_changes import CHANGEABLE_FIELDS, clean_value, current_value
 from .models import ESSRequestType, ESSRequest, ProfileChangeRequest, ManagerDelegation
 from apps.documents.models import DocAcknowledgement as PolicyAcknowledgement
 
@@ -71,9 +72,18 @@ class ProfileChangeRequestSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'employee_name', 'employee_number', 'reviewed_by_display',
-            'status', 'reviewed_by', 'review_notes',
+            'status', 'reviewed_by', 'review_notes', 'field_label', 'old_value',
             'workflow_request', 'created_at', 'updated_at',
         ]
+
+    def validate(self, data):
+        name = data.get('field_name', getattr(self.instance, 'field_name', ''))
+        clean_value(name, data.get('new_value', getattr(self.instance, 'new_value', '')))
+        employee = data.get('employee', getattr(self.instance, 'employee', None))
+        # Taken from the record, so the reviewer compares against the truth.
+        data['field_label'] = CHANGEABLE_FIELDS[name]
+        data['old_value'] = current_value(employee.person, name)
+        return data
 
     def get_reviewed_by_display(self, obj):
         if not obj.reviewed_by:

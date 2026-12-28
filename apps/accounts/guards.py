@@ -37,6 +37,13 @@ def forbid_own_record(user, employee):
         raise PermissionDenied('You cannot approve or process your own request.')
 
 
+def forbid_during_workflow(record):
+    """One-click decisions must not cut across an approval that is under way."""
+    workflow = record.workflow_request
+    if workflow is not None and workflow.status in IN_REVIEW:
+        raise ValidationError({'detail': 'This is going through approval. Decide it on its current step instead.'})
+
+
 class OwnRecordsMixin:
     # Path from the row to the Employee it is about, and any paths straight to a user.
     employee_path = 'employee'

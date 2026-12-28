@@ -48,6 +48,8 @@ const REPORTS = [...ALL_HR, 'HR_PERFORMANCE', 'TALENT_COMMITTEE', 'MANAGER', 'RE
 
 const ALL_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+  { label: 'My Payslips', path: '/my/payslips', icon: DollarSign, module: 'payroll' },
+  { label: 'My Policies', path: '/my/policies', icon: FileText },
   {
     label: 'Core HR', icon: Building2, roles: ALL_HR, module: 'core_hr',
     children: [
@@ -65,8 +67,8 @@ const ALL_NAV_ITEMS: NavItem[] = [
     children: [
       { label: 'Requisitions', path: '/recruitment/requisitions', roles: [...ALL_HR, 'RECRUITER', 'HIRING_MANAGER'] },
       { label: 'Job Postings', path: '/recruitment/postings', roles: [...ALL_HR, 'RECRUITER', 'HIRING_MANAGER'] },
-      { label: 'Applicants', path: '/recruitment/applicants', roles: [...ALL_HR, 'RECRUITER', 'HIRING_MANAGER', 'INTERVIEWER'] },
-      { label: 'Applications', path: '/recruitment/applications', roles: [...ALL_HR, 'RECRUITER', 'HIRING_MANAGER', 'INTERVIEWER'] },
+      { label: 'Applicants', path: '/recruitment/applicants', roles: [...ADMIN, 'HR_MAKER', 'RECRUITER'] },
+      { label: 'Applications', path: '/recruitment/applications', roles: [...ADMIN, 'HR_MAKER', 'RECRUITER'] },
       { label: 'Interviews', path: '/recruitment/interviews', roles: [...ALL_HR, 'RECRUITER', 'HIRING_MANAGER', 'INTERVIEWER'] },
       { label: 'Offers', path: '/recruitment/offers', roles: [...ALL_HR, 'RECRUITER', 'FINANCE_CHECKER'] },
     ],

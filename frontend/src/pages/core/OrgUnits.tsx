@@ -38,7 +38,7 @@ interface ApiList {
 
 interface EmployeeList { count: number; results: Employee[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 
 const ORG_TYPES = ['ORGANIZATION', 'COMPANY', 'DIVISION', 'DEPARTMENT', 'UNIT', 'BRANCH']
 const STATUSES = ['ACTIVE', 'INACTIVE']

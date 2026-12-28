@@ -29,7 +29,7 @@ interface OrgUnit { id: string; code: string; name: string }
 interface ApiList { count: number; results: CostCenter[] }
 interface OrgUnitList { count: number; results: OrgUnit[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 
 const emptyForm = { code: '', name: '', org_unit: '', is_active: 'true' }
 

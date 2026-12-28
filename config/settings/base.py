@@ -195,6 +195,8 @@ LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', 15))
 
 # How long an activated attendance kiosk stays trusted before HR re-activates it.
 KIOSK_TOKEN_DAYS = int(os.environ.get('KIOSK_TOKEN_DAYS', 365))
+# A second scan this soon after checking in is ignored rather than read as leaving.
+KIOSK_RESCAN_MINUTES = int(os.environ.get('KIOSK_RESCAN_MINUTES', 5))
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -204,7 +206,9 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = 'en-us'
-TIME_ZONE = 'UTC'
+# Decides which day a punch, leave year or due date falls on. Times are stored in
+# UTC either way. Brunei and Malaysia are both UTC+8.
+TIME_ZONE = os.environ.get('TIME_ZONE', 'Asia/Brunei')
 USE_I18N = True
 USE_TZ = True
 
@@ -232,7 +236,7 @@ REST_FRAMEWORK = {
         'rest_framework.filters.SearchFilter',
         'rest_framework.filters.OrderingFilter',
     ],
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PAGINATION_CLASS': 'config.pagination.PageSizePagination',
     'PAGE_SIZE': 20,
     'DEFAULT_THROTTLE_RATES': {'register': '20/hour', 'kiosk': '120/min'},
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',

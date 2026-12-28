@@ -12,25 +12,32 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Plus, Search, Receipt } from 'lucide-react'
 import { fmt } from '@/lib/utils'
+import { EmployeeSelect } from '@/components/ui/EmployeeSelect'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
+import { useAuth, useHasRole } from '@/context/AuthContext'
+import { apiError } from '@/lib/apiError'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 
 type ClaimRequest = {
-  id: string; claim_number: string; employee_name: string; employee_number: string
+  id: string; employee: string; claim_number: string; employee_name: string; employee_number: string
   claim_title: string; total_amount: string; currency: string
   status: string; submitted_at: string | null; created_at: string
 }
 
-const emptyForm = { employee: '', claim_title: '', period_start: '', period_end: '', currency: 'BND', notes: '' }
+const emptyForm = { employee: '', claim_title: '', period_start: '', period_end: '', total_amount: '', currency: 'BND', notes: '' }
+const HR = ['HR_MAKER', 'HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN']
 
 export default function ClaimRequests() {
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const isHR = useHasRole(...HR)
+  const canApprove = useHasRole('HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
-  const [employees, setEmployees] = useState<{ id: string; employee_number: string; full_name: string }[]>([])
 
   const { data, isLoading } = useQuery({
     queryKey: ['claim-requests', page, statusFilter],
@@ -42,15 +49,28 @@ export default function ClaimRequests() {
   })
 
   function openCreate() {
-    setForm(emptyForm)
-    api.get('/core/employees/?page_size=200').then(r => setEmployees(r.data.results || []))
+    setForm({ ...emptyForm, employee: isHR ? '' : user?.employee_id ?? '' })
     setModalOpen(true)
+  }
+
+  function actionsFor(r: ClaimRequest): WorkflowAction[] {
+    const mine = r.employee === user?.employee_id
+    if (r.status === 'DRAFT') return mine || isHR ? [{ label: 'Submit', action: 'submit' }] : []
+    if (mine) return [] // nobody decides or pays their own claim
+    if (['SUBMITTED', 'IN_REVIEW'].includes(r.status) && canApprove) return [
+      { label: 'Approve', action: 'approve', tone: 'good' },
+      { label: 'Reject', action: 'reject', tone: 'bad', confirm: `Reject claim ${r.claim_number}?` },
+    ]
+    if (r.status === 'APPROVED' && isHR) return [
+      { label: 'Mark paid', action: 'mark_paid', confirm: `Mark claim ${r.claim_number} as paid?` },
+    ]
+    return []
   }
 
   const create = useMutation({
     mutationFn: (body: object) => api.post('/claims/claims/', body),
-    onSuccess: () => { toast.success('Claim request created'); qc.invalidateQueries({ queryKey: ['claim-requests'] }); setModalOpen(false) },
-    onError: () => toast.error('Failed to create claim request'),
+    onSuccess: () => { toast.success('Claim saved as a draft — submit it when it is ready'); qc.invalidateQueries({ queryKey: ['claim-requests'] }); setModalOpen(false) },
+    onError: err => toast.error(apiError(err, 'Failed to create claim request')),
   })
 
   const filtered = search
@@ -70,7 +90,7 @@ export default function ClaimRequests() {
             </div>
             <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-40">
               <option value="">All Statuses</option>
-              {['DRAFT','SUBMITTED','UNDER_REVIEW','APPROVED','REJECTED','PAID','CANCELLED'].map(s => <option key={s} value={s}>{s.replace('_',' ')}</option>)}
+              {['DRAFT','SUBMITTED','IN_REVIEW','APPROVED','REJECTED','PAID','CANCELLED'].map(s => <option key={s} value={s}>{s.replace('_',' ')}</option>)}
             </Select>
           </div>
           <Button onClick={openCreate}><Plus size={16} /> New Claim</Button>
@@ -82,7 +102,7 @@ export default function ClaimRequests() {
           ) : (
             <>
               <Table>
-                <Thead><tr><Th>Claim #</Th><Th>Employee</Th><Th>Title</Th><Th>Amount</Th><Th>Status</Th><Th>Submitted</Th></tr></Thead>
+                <Thead><tr><Th>Claim #</Th><Th>Employee</Th><Th>Title</Th><Th>Amount</Th><Th>Status</Th><Th>Submitted</Th><Th></Th></tr></Thead>
                 <Tbody>
                   {filtered.map((r: ClaimRequest) => (
                     <Tr key={r.id}>
@@ -92,6 +112,7 @@ export default function ClaimRequests() {
                       <Td className="font-semibold">{Number(r.total_amount).toLocaleString()} {r.currency}</Td>
                       <Td><Badge status={r.status} /></Td>
                       <Td className="text-gray-500">{r.submitted_at ? fmt(r.submitted_at) : '—'}</Td>
+                      <Td><div className="flex gap-1 justify-end"><WorkflowActions baseUrl="/claims/claims/" id={r.id} queryKey="claim-requests" actions={actionsFor(r)} /></div></Td>
                     </Tr>
                   ))}
                 </Tbody>
@@ -104,15 +125,13 @@ export default function ClaimRequests() {
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Claim Request">
         <form onSubmit={e => { e.preventDefault(); create.mutate(form) }} className="space-y-4">
-          <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required>
-            <option value="">Select employee…</option>
-            {employees.map(e => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_number})</option>)}
-          </Select>
+          <EmployeeSelect value={form.employee} onChange={employee => setForm(f => ({ ...f, employee }))} />
           <Input label="Claim Title *" value={form.claim_title} onChange={e => setForm(f => ({ ...f, claim_title: e.target.value }))} required />
           <div className="grid grid-cols-2 gap-3">
             <Input label="Period Start *" type="date" value={form.period_start} onChange={e => setForm(f => ({ ...f, period_start: e.target.value }))} required />
             <Input label="Period End *" type="date" value={form.period_end} onChange={e => setForm(f => ({ ...f, period_end: e.target.value }))} required />
           </div>
+          <Input label="Total Amount *" type="number" min="0.01" step="0.01" value={form.total_amount} onChange={e => setForm(f => ({ ...f, total_amount: e.target.value }))} required />
           <Select label="Currency" value={form.currency} onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}>
             {['BND','USD','SGD','MYR'].map(c => <option key={c} value={c}>{c}</option>)}
           </Select>

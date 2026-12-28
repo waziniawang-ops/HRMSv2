@@ -499,11 +499,11 @@ for emp, bank, acc in [
        calendar=cal_monthly, bank_name=bank, bank_account_number=acc,
        is_active=True, created_by=admin_u)
 
-# May 2026 — CLOSED payroll run
+# May 2026 — PAID payroll run
 period_start = date(2026, 5, 1)
 period_end   = date(2026, 5, 31)
 run_may,_ = gc(PayrollRun, {'calendar': cal_monthly, 'period_start': period_start},
-    period_end=period_end, status='CLOSED',
+    period_end=period_end, status='PAID',
     pay_date=date(2026, 5, 30),
     total_gross=Decimal('40900'), total_deductions=Decimal('4248.05'), total_net=Decimal('36651.95'),
     employee_count=4, processed_by=admin_u, approved_by=finance_u,
@@ -964,7 +964,7 @@ for code, name, ver, content in [
     pol,_ = gc(DocPolicy, {'code':code},
                name=name, category=dc_policy,
                version=ver, content=content,
-               status='ACTIVE', effective_date=date(2026,1,1),
+               status='PUBLISHED', effective_date=date(2026,1,1),
                requires_acknowledgement=True,
                acknowledgement_deadline=date(2026,1,31),
                published_at=timezone.now()-timedelta(days=171),

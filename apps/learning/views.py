@@ -6,10 +6,8 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRStaff, IsLDOfficer, IsLDChecker, IsInternalUser
 from apps.audit.utils import log_action
-from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.models import WorkflowRequest
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_during_workflow, forbid_own_record
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import (
     Course, LearningPath, AssignmentRule, LearningAssignment,
     CourseSession, Enrollment, Assessment, CourseCompletion, Certificate,
@@ -59,35 +57,15 @@ class CourseViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('COURSE_PUBLICATION_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Course', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'COURSE_PUBLICATION_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('COURSE_PUBLICATION_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = Course.STATUS_PUBLISHED
-            obj.approved_by = request.user
-            obj.save(update_fields=['status', 'approved_by'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'COURSE_PUBLICATION_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('COURSE_PUBLICATION_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'COURSE_PUBLICATION_APPROVAL', obj)
 
 
 class LearningPathViewSet(AuditMixin, ModelViewSet):
@@ -218,6 +196,7 @@ class TrainingRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, Mod
         if req.status != TrainingRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
         forbid_own_record(request.user, req.employee)
+        forbid_during_workflow(req)
         req.status = TrainingRequest.STATUS_APPROVED
         req.reviewed_by = request.user
         req.reviewed_at = timezone.now()
@@ -231,6 +210,7 @@ class TrainingRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, Mod
         req = self.get_object()
         if req.status != TrainingRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be rejected.'}, status=400)
+        forbid_during_workflow(req)
         req.status = TrainingRequest.STATUS_REJECTED
         req.reviewed_by = request.user
         req.reviewed_at = timezone.now()
@@ -241,41 +221,15 @@ class TrainingRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, Mod
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('TRAINING_ASSIGNMENT_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'TrainingRequest', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'TRAINING_ASSIGNMENT_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TRAINING_ASSIGNMENT_APPROVAL')
-        forbid_own_record(request.user, obj.employee)
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = TrainingRequest.STATUS_APPROVED
-            obj.reviewed_by = request.user
-            obj.reviewed_at = timezone.now()
-            obj.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'TRAINING_ASSIGNMENT_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TRAINING_ASSIGNMENT_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        obj.status = TrainingRequest.STATUS_REJECTED
-        obj.reviewed_by = request.user
-        obj.reviewed_at = timezone.now()
-        obj.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'TRAINING_ASSIGNMENT_APPROVAL', obj)
 
 
 class SkillGapViewSet(AuditMixin, ModelViewSet):
@@ -295,31 +249,15 @@ class SkillGapViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('SKILL_GAP_PLAN_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'SkillGap', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'SKILL_GAP_PLAN_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('SKILL_GAP_PLAN_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'SKILL_GAP_PLAN_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('SKILL_GAP_PLAN_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'SKILL_GAP_PLAN_APPROVAL', obj)
 
 
 class LearningTranscriptViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):

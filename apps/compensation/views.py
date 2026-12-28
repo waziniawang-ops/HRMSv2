@@ -10,6 +10,7 @@ from apps.accounts.guards import FrozenRecordMixin, forbid_own_record
 from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker, IsSystemAdmin
 from apps.core_hr.models import Employee
 
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import SalaryComponent, GradeBand, EmployeePackage, CompensationChange, BonusCycle, BonusAllocation
 from .serializers import (
     SalaryComponentSerializer, GradeBandSerializer, EmployeePackageSerializer,
@@ -53,50 +54,15 @@ class EmployeePackageViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         pkg = self.get_object()
         if pkg.status != EmployeePackage.STATUS_DRAFT:
             return Response({'detail': 'Only draft packages can be submitted.'}, status=400)
-        from apps.workflow.engine import WorkflowEngine
-        engine = WorkflowEngine('COMPENSATION_PACKAGE_APPROVAL')
-        if not pkg.workflow_request:
-            wf_req = engine.create_request(request.user, 'EmployeePackage', pkg.id)
-            pkg.workflow_request = wf_req
-            pkg.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, pkg.workflow_request)
-        from apps.workflow.serializers import WorkflowRequestSerializer
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'COMPENSATION_PACKAGE_APPROVAL', pkg)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def approve(self, request, pk=None):
         pkg = self.get_object()
-        if not pkg.workflow_request:
-            return Response({'detail': 'No workflow request.'}, status=400)
-        from apps.workflow.engine import WorkflowEngine
-        from apps.workflow.models import WorkflowRequest
-        engine = WorkflowEngine('COMPENSATION_PACKAGE_APPROVAL')
-        forbid_own_record(request.user, pkg.employee)
-        wf_req = engine.approve(request, pkg.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            EmployeePackage.objects.filter(
-                employee=pkg.employee, status=EmployeePackage.STATUS_ACTIVE
-            ).update(status=EmployeePackage.STATUS_SUPERSEDED, valid_to=pkg.effective_date)
-            pkg.status = EmployeePackage.STATUS_ACTIVE
-            pkg.approved_by = request.user
-            pkg.approved_at = timezone.now()
-            pkg.save(update_fields=['status', 'approved_by', 'approved_at', 'updated_at'])
-        from apps.workflow.serializers import WorkflowRequestSerializer
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'COMPENSATION_PACKAGE_APPROVAL', pkg)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def reject(self, request, pk=None):
         pkg = self.get_object()
-        if not pkg.workflow_request:
-            return Response({'detail': 'No workflow request.'}, status=400)
-        from apps.workflow.engine import WorkflowEngine
-        engine = WorkflowEngine('COMPENSATION_PACKAGE_APPROVAL')
-        wf_req = engine.reject(request, pkg.workflow_request, request.data.get('comment', ''))
-        # Still a draft: it can be corrected and sent for approval again.
-        pkg.workflow_request = None
-        pkg.save(update_fields=['workflow_request', 'updated_at'])
-        from apps.workflow.serializers import WorkflowRequestSerializer
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'COMPENSATION_PACKAGE_APPROVAL', pkg)
 
 
 class EmployeeSalaryListView(generics.ListAPIView):

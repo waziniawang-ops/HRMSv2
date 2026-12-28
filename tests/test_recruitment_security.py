@@ -134,3 +134,39 @@ def test_offer_chain(cast, posting):
     assert r.status_code == 200 and r.data['status'] == 'ACCEPTED', r.data
     assert cand.post(f'{one}decline/').status_code == 400
     assert cast.recruiter.delete(one).status_code == 400
+
+
+# ── Interviewers ─────────────────────────────────────────────────────────────
+
+def test_interviewers_see_and_score_only_their_own_interviews(person, cast, posting):
+    import datetime
+    from django.utils import timezone
+    from apps.recruitment.models import Applicant, Application, Interview
+
+    recruiter, ivy, ian = person('rec2', 'RECRUITER'), person('ivy', 'INTERVIEWER'), person('ian', 'EMPLOYEE')
+    application = Application.objects.create(
+        applicant=Applicant.objects.create(user=person('cat', 'APPLICANT', employee=False, user_type='EXTERNAL').user,
+                                           full_name='Cat', email='cat@x.test'), job_posting=posting)
+    mine, other = (Interview.objects.create(
+        application=application, scheduled_at=timezone.now() + datetime.timedelta(days=1),
+        created_by=recruiter.user) for _ in range(2))
+    mine.panel.set([ivy.user, ian.user])
+    url = '/api/v1/recruitment/interviews/'
+
+    rows = ivy.get(url).data['results']
+    assert [r['id'] for r in rows] == [str(mine.pk)]
+    assert len(rows[0]['panel']) == 2
+    assert ivy.patch(f'{url}{mine.pk}/', {'notes': 'x'}).status_code == 403
+    assert ivy.get(f'{url}panel_candidates/').status_code == 403
+    assert len(recruiter.get(url).data['results']) == 2
+    assert 'ivy' in [c['name'] for c in recruiter.get(f'{url}panel_candidates/').data]
+
+    def score(who, interview):
+        return who.post('/api/v1/recruitment/interview-feedbacks/', {
+            'interview': str(interview.pk), 'overall_score': 4, 'recommendation': 'PROCEED', 'comments': 'ok'})
+    assert score(ivy, other).status_code == 403
+    first = score(ivy, mine)
+    assert first.status_code == 201, first.data
+    assert score(ivy, mine).status_code == 400
+    assert ivy.get(url).data['results'][0]['feedbacks'] != []
+    assert ian.get('/api/v1/recruitment/interview-feedbacks/').data['results'] == []

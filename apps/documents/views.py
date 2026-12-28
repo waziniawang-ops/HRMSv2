@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
@@ -115,8 +115,9 @@ class DocPolicyViewSet(AuditMixin, ModelViewSet):
             employee = request.user.person.employee
         except Exception:
             return Response([])
+        # Only this version counts: a revised policy has to be acknowledged again.
         acknowledged_ids = DocAcknowledgement.objects.filter(
-            employee=employee
+            employee=employee, version_acknowledged=F('policy__version')
         ).values_list('policy_id', flat=True)
         pending = DocPolicy.objects.filter(
             status=DocPolicy.STATUS_PUBLISHED,

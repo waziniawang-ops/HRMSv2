@@ -1,7 +1,9 @@
 import math
+from datetime import timedelta
 
 from django.conf import settings
 from django.core import signing
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
@@ -15,8 +17,8 @@ from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRStaff
 from apps.audit.utils import log_action
 from apps.core_hr.models import SystemSetting
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.workflow.actions import approve_record, reject_record, submit_record
+from .sync import sync_attendance_log
 from .models import FaceDescriptor, AttendanceRecord
 from .serializers import FaceDescriptorSerializer, AttendanceRecordSerializer
 
@@ -36,34 +38,26 @@ class AttendanceRecordViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['employee', 'date', 'method']
     search_fields = ['employee__person__legal_name', 'employee__employee_number']
 
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        sync_attendance_log(serializer.instance)
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        sync_attendance_log(serializer.instance)
+
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('ATTENDANCE_CORRECTION_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'AttendanceRecord', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'ATTENDANCE_CORRECTION_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('ATTENDANCE_CORRECTION_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'ATTENDANCE_CORRECTION_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('ATTENDANCE_CORRECTION_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'ATTENDANCE_CORRECTION_APPROVAL', obj)
 
 
 KIOSK_SALT = 'attendance.kiosk'
@@ -141,23 +135,31 @@ class FaceVerifyView(APIView):
         today = timezone.localdate()
         now = timezone.now()
 
-        record, created = AttendanceRecord.objects.get_or_create(
-            employee=employee,
-            date=today,
-            defaults={'check_in': now, 'method': AttendanceRecord.METHOD_FACE},
-        )
+        with transaction.atomic():
+            AttendanceRecord.objects.get_or_create(
+                employee=employee, date=today, defaults={'method': AttendanceRecord.METHOD_FACE},
+            )
+            # Locked, so two scans at the same moment are handled one after the other.
+            record = AttendanceRecord.objects.select_for_update().get(employee=employee, date=today)
+            if record.check_in is None:
+                record.check_in = now
+                action = 'CHECK_IN'
+            elif record.check_out is not None:
+                action = 'ALREADY_COMPLETE'
+            elif now - record.check_in < timedelta(minutes=settings.KIOSK_RESCAN_MINUTES):
+                # Still standing at the kiosk, not leaving for the day.
+                action = 'ALREADY_CHECKED_IN'
+            else:
+                record.check_out = now
+                action = 'CHECK_OUT'
+            if action in ('CHECK_IN', 'CHECK_OUT'):
+                record.save()
+                sync_attendance_log(record)
 
-        if created:
-            action = 'CHECK_IN'
-        elif record.check_out is None:
-            record.check_out = now
-            record.save(update_fields=['check_out', 'updated_at'])
-            action = 'CHECK_OUT'
-        else:
-            action = 'ALREADY_COMPLETE'
+        def clock(moment):
+            return timezone.localtime(moment).strftime('%I:%M %p') if moment else None
 
-        check_in_str = record.check_in.strftime('%I:%M %p') if record.check_in else None
-        check_out_str = record.check_out.strftime('%I:%M %p') if record.check_out else None
+        check_in_str, check_out_str = clock(record.check_in), clock(record.check_out)
 
         return Response({
             'match': True,

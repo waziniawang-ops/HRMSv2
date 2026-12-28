@@ -82,9 +82,9 @@ class TestLeaveAndAttendance:
         assert r.status_code == 201, r.data
         one = f"{url}{r.data['id']}/"
         assert len(rows(team.boss.get(url))) == 1 and rows(team.other_boss.get(url)) == []
-        assert team.boss.patch(one, {'days_requested': '9'}, format='json').status_code == 403
+        assert team.boss.patch(one, {'days_requested': '1'}, format='json').status_code == 403
         assert team.ali.post(f'{one}submit_for_approval/').status_code == 200
-        assert team.ali.patch(one, {'days_requested': '9'}, format='json').status_code == 400
+        assert team.ali.patch(one, {'days_requested': '1'}, format='json').status_code == 400
         r = team.boss.post(f'{one}workflow_approve/')
         assert r.status_code == 200, r.data
         r = team.checker.post(f'{one}workflow_approve/')
@@ -281,10 +281,11 @@ class TestOtherModules:
         assert team.ali.post(f'{V}learning/assessments/', {}, format='json').status_code == 403
 
     def test_workflow_requests_are_for_participants(self, team, workflow_rules):
-        from apps.core_hr.models import OrgUnit
         from apps.workflow.engine import WorkflowEngine
-        unit = OrgUnit.objects.create(code='o', name='o', type='COMPANY')
-        wf = WorkflowEngine('OVERTIME_APPROVAL').create_request(team.ali.user, 'OrgUnit', unit.pk)
+        from apps.workforce.models import OvertimeRequest
+        overtime = OvertimeRequest.objects.create(
+            employee=team.ali.employee, date='2026-05-01', hours_requested=2, reason='x')
+        wf = WorkflowEngine('OVERTIME_APPROVAL').create_request(team.ali.user, 'OvertimeRequest', overtime.pk)
         one = f'{V}workflow/requests/{wf.pk}/'
         assert team.bob.get(one).status_code == 404
         assert team.bob.post(f'{one}submit/').status_code == 404

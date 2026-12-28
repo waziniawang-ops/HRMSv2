@@ -11,7 +11,7 @@ interface VerifyResult {
   match: boolean
   employee_name?: string
   employee_number?: string
-  action?: 'CHECK_IN' | 'CHECK_OUT' | 'ALREADY_COMPLETE'
+  action?: 'CHECK_IN' | 'CHECK_OUT' | 'ALREADY_CHECKED_IN' | 'ALREADY_COMPLETE'
   check_in?: string
   check_out?: string
   message?: string
@@ -298,6 +298,7 @@ export default function Kiosk() {
                   }`}>
                     {result.action === 'CHECK_IN' && `✓ Checked in at ${result.check_in}`}
                     {result.action === 'CHECK_OUT' && `✓ Checked out at ${result.check_out}`}
+                    {result.action === 'ALREADY_CHECKED_IN' && `Already checked in at ${result.check_in}`}
                     {result.action === 'ALREADY_COMPLETE' && 'Already checked in and out today'}
                   </p>
                   {result.action === 'CHECK_OUT' && result.check_in && (

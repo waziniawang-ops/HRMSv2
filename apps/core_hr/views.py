@@ -14,10 +14,8 @@ from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker, IsInter
 from apps.accounts.role_rules import check_can_grant
 from apps.accounts.serializers import UserCreateSerializer, UserSerializer
 from apps.audit.utils import log_action
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.models import WorkflowRequest
-from apps.workflow.serializers import WorkflowRequestSerializer
 from .leavers import LEAVER_STATUSES, deactivate_login
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import OrgUnit, CostCenter, JobFamily, Job, Grade, Position, Person, Employee, EmployeeAssignment, SystemSetting, Location, EmploymentContract
 from .serializers import (
     OrgUnitSerializer, CostCenterSerializer, JobFamilySerializer, JobSerializer,
@@ -40,31 +38,15 @@ class OrgUnitViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('ORG_UNIT_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'OrgUnit', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'ORG_UNIT_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('ORG_UNIT_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'ORG_UNIT_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('ORG_UNIT_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'ORG_UNIT_APPROVAL', obj)
 
 
 class CostCenterViewSet(AuditMixin, ModelViewSet):
@@ -92,31 +74,15 @@ class JobViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('JOB_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Job', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'JOB_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('JOB_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'JOB_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('JOB_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'JOB_APPROVAL', obj)
 
 
 class GradeViewSet(AuditMixin, ModelViewSet):
@@ -129,31 +95,15 @@ class GradeViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('JOB_GRADE_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Grade', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'JOB_GRADE_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('JOB_GRADE_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'JOB_GRADE_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('JOB_GRADE_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'JOB_GRADE_APPROVAL', obj)
 
 
 class PositionViewSet(AuditMixin, ModelViewSet):
@@ -170,38 +120,15 @@ class PositionViewSet(AuditMixin, ModelViewSet):
         position = self.get_object()
         if position.status != Position.STATUS_DRAFT:
             return Response({'detail': 'Only draft positions can be submitted.'}, status=400)
-        engine = WorkflowEngine('POSITION_APPROVAL')
-        wf_req, created = None, True
-        if position.workflow_request:
-            wf_req = position.workflow_request
-        else:
-            wf_req = engine.create_request(request.user, 'Position', position.id)
-            position.workflow_request = wf_req
-            position.save()
-        wf_req = engine.submit(request, wf_req)
-        log_action(request, 'SUBMIT', 'Position', str(position.id), module='core_hr')
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'POSITION_APPROVAL', position)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def approve(self, request, pk=None):
         position = self.get_object()
-        if not position.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('POSITION_APPROVAL')
-        wf_req = engine.approve(request, position.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            position.status = Position.STATUS_APPROVED
-            position.save()
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'POSITION_APPROVAL', position)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def reject(self, request, pk=None):
         position = self.get_object()
-        if not position.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('POSITION_APPROVAL')
-        wf_req = engine.reject(request, position.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'POSITION_APPROVAL', position)
 
 
 class PersonViewSet(AuditMixin, ModelViewSet):
@@ -302,31 +229,15 @@ class EmployeeViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('EMPLOYEE_RECORD_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Employee', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'EMPLOYEE_RECORD_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('EMPLOYEE_RECORD_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'EMPLOYEE_RECORD_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('EMPLOYEE_RECORD_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'EMPLOYEE_RECORD_APPROVAL', obj)
 
 
 class EmployeeAssignmentViewSet(AuditMixin, ModelViewSet):
@@ -455,14 +366,7 @@ class EmploymentContractViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('EMPLOYMENT_CONTRACT_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'EmploymentContract', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'EMPLOYMENT_CONTRACT_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def mark_signed(self, request, pk=None):
         from django.utils import timezone

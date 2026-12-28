@@ -6,6 +6,7 @@ from apps.audit.mixins import AuditMixin
 from apps.accounts.guards import FrozenRecordMixin, forbid_own_record
 from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker
 
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import BenefitPlan, EligibilityRule, BenefitEnrollment, BenefitDependent, BenefitClaimReference, BenefitCost
 from .serializers import (
     BenefitPlanSerializer, EligibilityRuleSerializer, BenefitEnrollmentSerializer,
@@ -38,10 +39,9 @@ class BenefitPlanViewSet(AuditMixin, ModelViewSet):
             return Response({'eligible': True, 'reason': 'No eligibility restrictions defined.'})
 
         from django.utils import timezone as tz
-        from datetime import date
         months_of_service = 0
         if employee.hire_date:
-            delta = date.today() - employee.hire_date
+            delta = timezone.localdate() - employee.hire_date
             months_of_service = delta.days // 30
 
         for rule in rules:
@@ -73,44 +73,15 @@ class BenefitEnrollmentViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
     def submit_for_approval(self, request, pk=None):
         enrollment = self.get_object()
-        from apps.workflow.engine import WorkflowEngine
-        engine = WorkflowEngine('BENEFIT_ENROLLMENT_APPROVAL')
-        if not enrollment.workflow_request:
-            wf_req = engine.create_request(request.user, 'BenefitEnrollment', enrollment.id)
-            enrollment.workflow_request = wf_req
-            enrollment.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, enrollment.workflow_request)
-        from apps.workflow.serializers import WorkflowRequestSerializer
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'BENEFIT_ENROLLMENT_APPROVAL', enrollment)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def approve(self, request, pk=None):
         enrollment = self.get_object()
-        if not enrollment.workflow_request:
-            return Response({'detail': 'No workflow request.'}, status=400)
-        from apps.workflow.engine import WorkflowEngine
-        from apps.workflow.models import WorkflowRequest
-        engine = WorkflowEngine('BENEFIT_ENROLLMENT_APPROVAL')
-        wf_req = engine.approve(request, enrollment.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            enrollment.status = BenefitEnrollment.STATUS_ACTIVE
-            enrollment.approved_by = request.user
-            enrollment.approved_at = timezone.now()
-            enrollment.save(update_fields=['status', 'approved_by', 'approved_at', 'updated_at'])
-        from apps.workflow.serializers import WorkflowRequestSerializer
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'BENEFIT_ENROLLMENT_APPROVAL', enrollment)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def reject(self, request, pk=None):
         enrollment = self.get_object()
-        if not enrollment.workflow_request:
-            return Response({'detail': 'No workflow request.'}, status=400)
-        from apps.workflow.engine import WorkflowEngine
-        engine = WorkflowEngine('BENEFIT_ENROLLMENT_APPROVAL')
-        wf_req = engine.reject(request, enrollment.workflow_request, request.data.get('comment', ''))
-        from apps.workflow.serializers import WorkflowRequestSerializer
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return reject_record(request, 'BENEFIT_ENROLLMENT_APPROVAL', enrollment)
     @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
     def suspend(self, request, pk=None):
         enrollment = self.get_object()

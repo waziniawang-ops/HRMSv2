@@ -25,7 +25,7 @@ interface Applicant {
 
 interface ApiList { count: number; results: Applicant[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const PROFILE_STATUSES = ['ACTIVE', 'INACTIVE', 'BLACKLISTED']
 
 const emptyForm = { full_name: '', email: '', phone: '', profile_status: 'ACTIVE', linkedin_url: '' }

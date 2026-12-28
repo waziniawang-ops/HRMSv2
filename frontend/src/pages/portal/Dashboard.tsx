@@ -1,12 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Briefcase, ChevronRight, Clock } from 'lucide-react'
+import { Briefcase, Clock } from 'lucide-react'
 import { PortalLayout } from './PortalLayout'
 import { Badge } from '@/components/ui/Badge'
 import { Spinner } from '@/components/ui/Spinner'
 import { usePortalAuth } from '@/context/PortalAuthContext'
 import portalApi from '@/lib/portalApi'
 import { fmt } from '@/lib/utils'
+import { apiError } from '@/lib/apiError'
+import toast from 'react-hot-toast'
 
 interface Application {
   id: string
@@ -15,6 +17,13 @@ interface Application {
   applied_at: string
   updated_at: string
 }
+
+interface Offer {
+  id: string; offer_number: string; position_display: string; total_package: string
+  start_date: string | null; expiry_date: string | null; status: string; offer_letter: string | null
+}
+
+const CLOSED = ['HIRED', 'REJECTED', 'WITHDRAWN', 'ONBOARDING']
 
 const STAGE_LABELS: Record<string, string> = {
   APPLIED: 'Application Received',
@@ -32,11 +41,41 @@ const STAGE_LABELS: Record<string, string> = {
 
 export default function PortalDashboard() {
   const { user } = usePortalAuth()
+  const qc = useQueryClient()
 
   const { data, isLoading } = useQuery<{ count: number; results: Application[] }>({
     queryKey: ['portal-my-apps'],
     queryFn: () => portalApi.get('/recruitment/applications/').then(r => r.data),
   })
+
+  const { data: offers } = useQuery<{ results: Offer[] }>({
+    queryKey: ['portal-my-offers'],
+    queryFn: () => portalApi.get('/recruitment/offers/').then(r => r.data),
+  })
+
+  const act = useMutation({
+    mutationFn: ({ url, body }: { url: string; body?: object; done: string }) => portalApi.post(url, body ?? {}),
+    onSuccess: (_, { done }) => {
+      toast.success(done)
+      qc.invalidateQueries({ queryKey: ['portal-my-offers'] })
+      qc.invalidateQueries({ queryKey: ['portal-my-apps'] })
+    },
+    onError: err => toast.error(apiError(err, 'Something went wrong. Please try again.')),
+  })
+
+  function accept(o: Offer) {
+    if (window.confirm(`Accept the offer for ${o.position_display}?`))
+      act.mutate({ url: `/recruitment/offers/${o.id}/accept/`, done: 'Offer accepted. Congratulations!' })
+  }
+  function decline(o: Offer) {
+    const reason = window.prompt(`Decline the offer for ${o.position_display}? You can tell us why:`)
+    if (reason !== null)
+      act.mutate({ url: `/recruitment/offers/${o.id}/decline/`, body: { reason }, done: 'Offer declined' })
+  }
+  function withdraw(a: Application) {
+    if (window.confirm(`Withdraw your application for ${a.job_title}? This cannot be undone.`))
+      act.mutate({ url: `/recruitment/applications/${a.id}/withdraw/`, done: 'Application withdrawn' })
+  }
 
   return (
     <PortalLayout>
@@ -78,6 +117,35 @@ export default function PortalDashboard() {
         </Link>
       </div>
 
+      {!!offers?.results?.length && (
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-8">
+          <div className="px-5 py-4 border-b border-gray-100">
+            <h2 className="font-semibold text-gray-900">My Offers</h2>
+          </div>
+          <div className="divide-y divide-gray-100">
+            {offers.results.map(o => (
+              <div key={o.id} className="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="font-medium text-gray-900">{o.position_display}</p>
+                  <p className="text-sm text-gray-500 mt-1">
+                    Package {Number(o.total_package).toLocaleString('en-MY', { minimumFractionDigits: 2 })}
+                    {o.start_date && ` · starts ${fmt(o.start_date)}`}
+                    {o.status === 'SENT' && o.expiry_date && ` · reply by ${fmt(o.expiry_date)}`}
+                  </p>
+                  {o.offer_letter && <a href={o.offer_letter} target="_blank" rel="noreferrer" className="text-sm text-orange-600 hover:underline">Offer letter</a>}
+                </div>
+                {o.status === 'SENT' ? (
+                  <div className="flex gap-2">
+                    <button type="button" disabled={act.isPending} onClick={() => accept(o)} className="px-4 py-2 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50">Accept</button>
+                    <button type="button" disabled={act.isPending} onClick={() => decline(o)} className="px-4 py-2 rounded-lg text-sm font-medium border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">Decline</button>
+                  </div>
+                ) : <Badge status={o.status} />}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Applications */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-gray-100">
@@ -107,7 +175,9 @@ export default function PortalDashboard() {
                     </span>
                   </div>
                 </div>
-                <ChevronRight size={16} className="text-gray-300 shrink-0" />
+                {!CLOSED.includes(app.stage) && (
+                  <button type="button" disabled={act.isPending} onClick={() => withdraw(app)} className="text-xs text-gray-500 hover:text-red-600 hover:underline shrink-0">Withdraw</button>
+                )}
               </div>
             ))}
           </div>
