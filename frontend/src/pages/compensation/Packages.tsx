@@ -13,11 +13,22 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Plus, Search, DollarSign } from 'lucide-react'
 import { fmt } from '@/lib/utils'
 import api from '@/lib/api'
+import { apiError } from '@/lib/apiError'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
 import toast from 'react-hot-toast'
 
-type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string }
+type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; workflow_request: string | null }
 
 const emptyForm = { employee: '', effective_date: '', total_ctc: '', currency: 'BND' }
+
+function actionsFor(r: Package): WorkflowAction[] {
+  if (r.status !== 'DRAFT') return []
+  if (!r.workflow_request) return [{ label: 'Submit', action: 'submit_for_approval' }]
+  return [
+    { label: 'Approve', action: 'approve', tone: 'good' },
+    { label: 'Reject', action: 'reject', tone: 'bad', reasonField: 'comment' },
+  ]
+}
 
 export default function Packages() {
   const qc = useQueryClient()
@@ -46,13 +57,7 @@ export default function Packages() {
   const create = useMutation({
     mutationFn: (body: object) => api.post('/compensation/employee-packages/', body),
     onSuccess: () => { toast.success('Package created'); qc.invalidateQueries({ queryKey: ['comp-packages'] }); setModalOpen(false) },
-    onError: () => toast.error('Failed to create package'),
-  })
-
-  const approve = useMutation({
-    mutationFn: (id: string) => api.post(`/compensation/employee-packages/${id}/approve/`, {}),
-    onSuccess: () => { toast.success('Package approved'); qc.invalidateQueries({ queryKey: ['comp-packages'] }) },
-    onError: () => toast.error('Approval failed'),
+    onError: err => toast.error(apiError(err, 'Failed to create package')),
   })
 
   const filtered = search ? data?.results?.filter((r: Package) => r.employee_name?.toLowerCase().includes(search.toLowerCase())) : data?.results
@@ -89,7 +94,11 @@ export default function Packages() {
                       <Td className="font-semibold">{Number(r.total_ctc).toLocaleString()}</Td>
                       <Td>{r.currency}</Td>
                       <Td><Badge status={r.status} /></Td>
-                      <Td>{r.status === 'DRAFT' && <button onClick={() => approve.mutate(r.id)} className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200">Approve</button>}</Td>
+                      <Td>
+                        <div className="flex gap-2 justify-end">
+                          <WorkflowActions baseUrl="/compensation/employee-packages/" id={r.id} queryKey="comp-packages" actions={actionsFor(r)} />
+                        </div>
+                      </Td>
                     </Tr>
                   ))}
                 </Tbody>

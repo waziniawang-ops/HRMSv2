@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
 from .models import ESSRequestType, ESSRequest, ProfileChangeRequest, ManagerDelegation
 from apps.documents.models import DocAcknowledgement as PolicyAcknowledgement
 
@@ -13,7 +14,10 @@ class ESSRequestTypeSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
-class ESSRequestSerializer(serializers.ModelSerializer):
+class ESSRequestSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('status', 'resolution_notes')
+    manual_transitions = {('DRAFT', 'CANCELLED'), ('SUBMITTED', 'CANCELLED')}
+    controlled_exempt_roles = HR_ROLES
     employee_name = serializers.CharField(
         source='employee.person.legal_name', read_only=True, default=''
     )
@@ -37,6 +41,7 @@ class ESSRequestSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'employee', 'employee_name', 'employee_number', 'request_type_display',
+            'resolved_by', 'resolved_at',
             'resolved_by_display', 'workflow_request', 'created_at', 'updated_at',
         ]
 
@@ -66,6 +71,7 @@ class ProfileChangeRequestSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'employee_name', 'employee_number', 'reviewed_by_display',
+            'status', 'reviewed_by', 'review_notes',
             'workflow_request', 'created_at', 'updated_at',
         ]
 
@@ -90,7 +96,7 @@ class PolicyAcknowledgementSerializer(serializers.ModelSerializer):
             'policy', 'policy_display',
             'version_acknowledged', 'acknowledged_at', 'ip_address',
         ]
-        read_only_fields = ['id', 'employee_name', 'policy_display', 'acknowledged_at']
+        read_only_fields = ['id', 'employee_name', 'policy_display', 'acknowledged_at', 'ip_address']
 
 
 class ManagerDelegationSerializer(serializers.ModelSerializer):
@@ -110,7 +116,7 @@ class ManagerDelegationSerializer(serializers.ModelSerializer):
             'valid_from', 'valid_to', 'is_active', 'reason',
             'created_by', 'created_by_display', 'created_at',
         ]
-        read_only_fields = ['id', 'delegator_name', 'delegate_name', 'created_by_display', 'created_at']
+        read_only_fields = ['id', 'delegator_name', 'delegate_name', 'created_by', 'created_by_display', 'created_at']
 
     def get_created_by_display(self, obj):
         return obj.created_by.get_full_name() or obj.created_by.username

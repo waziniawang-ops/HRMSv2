@@ -441,6 +441,21 @@ WORKFLOW_RULES = [
         'segregation_of_duties': True,
         'maker_cannot_approve': True,
     },
+    {
+        'workflow_code': 'COMPENSATION_PACKAGE_APPROVAL',
+        'module_code': 'compensation',
+        'applies_to': 'EmployeePackage',
+        'description': (
+            'Compensation Package Approval — a new or revised pay package is checked '
+            'by HR Checker, then signed off by HR Admin before it takes effect.'
+        ),
+        'steps': [
+            {'step': 1, 'role': 'HR_CHECKER', 'sla_hours': 24},
+            {'step': 2, 'role': 'HR_ADMIN',   'sla_hours': 48},
+        ],
+        'segregation_of_duties': True,
+        'maker_cannot_approve': True,
+    },
 ]
 
 
@@ -454,7 +469,21 @@ class Command(BaseCommand):
             help='Delete ALL existing workflow rules before seeding (useful for demos)',
         )
 
+        parser.add_argument(
+            '--missing-only',
+            action='store_true',
+            help='Only add rules that do not exist yet; never touch existing ones (used on deploy)',
+        )
+
     def handle(self, *args, **options):
+        if options['missing_only']:
+            existing = set(WorkflowRule.objects.values_list('workflow_code', flat=True))
+            missing = [r for r in WORKFLOW_RULES if r['workflow_code'] not in existing]
+            for rule in missing:
+                WorkflowRule.objects.create(**rule)
+            self.stdout.write(f'Workflow rules: {len(missing)} added, {len(existing)} left as they are.')
+            return
+
         if options['reset']:
             count, _ = WorkflowRule.objects.all().delete()
             self.stdout.write(self.style.WARNING(f'  Deleted {count} existing rules.'))

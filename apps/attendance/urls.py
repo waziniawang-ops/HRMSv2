@@ -8,5 +8,7 @@ router.register('records', views.AttendanceRecordViewSet, basename='attendance-r
 
 urlpatterns = [
     path('', include(router.urls)),
+    path('kiosk/activate/', views.KioskActivateView.as_view(), name='kiosk-activate'),
+    path('kiosk/revoke-all/', views.KioskRevokeAllView.as_view(), name='kiosk-revoke-all'),
     path('verify/', views.FaceVerifyView.as_view(), name='face-verify'),
 ]

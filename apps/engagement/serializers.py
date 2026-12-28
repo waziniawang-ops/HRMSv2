@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
 from .models import (
     SurveyTemplate, EngagementSurvey, SurveyResponse,
     ActionPlan, RecognitionType, RecognitionAward,
@@ -107,7 +108,10 @@ class RecognitionTypeSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
-class RecognitionAwardSerializer(serializers.ModelSerializer):
+class RecognitionAwardSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('status', 'points_awarded')
+    controlled_exempt_roles = HR_ROLES
+
     recipient_name = serializers.CharField(source='recipient.person.legal_name', read_only=True)
     nominated_by_name = serializers.CharField(source='nominated_by.person.legal_name', read_only=True)
     recognition_type_name = serializers.CharField(source='recognition_type.name', read_only=True)
@@ -129,7 +133,7 @@ class RecognitionAwardSerializer(serializers.ModelSerializer):
         return obj.reviewed_by.get_full_name() or obj.reviewed_by.username
 
 
-class RecognitionNominationSerializer(serializers.ModelSerializer):
+class RecognitionNominationSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     nominator_name = serializers.CharField(source='nominator.person.legal_name', read_only=True)
     nominee_name = serializers.CharField(source='nominee.person.legal_name', read_only=True)
     recognition_type_name = serializers.CharField(source='recognition_type.name', read_only=True)

@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, forbid_own_record
 from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker, IsSystemAdmin
 from apps.core_hr.models import Employee
 
@@ -35,7 +36,8 @@ class GradeBandViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['grade', 'component', 'is_active']
 
 
-class EmployeePackageViewSet(AuditMixin, ModelViewSet):
+class EmployeePackageViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT',)
     queryset = EmployeePackage.objects.select_related(
         'employee__person', 'approved_by', 'created_by'
     ).order_by('-effective_date')
@@ -69,6 +71,7 @@ class EmployeePackageViewSet(AuditMixin, ModelViewSet):
         from apps.workflow.engine import WorkflowEngine
         from apps.workflow.models import WorkflowRequest
         engine = WorkflowEngine('COMPENSATION_PACKAGE_APPROVAL')
+        forbid_own_record(request.user, pkg.employee)
         wf_req = engine.approve(request, pkg.workflow_request, request.data.get('comment', ''))
         if wf_req.status == WorkflowRequest.STATUS_APPROVED:
             EmployeePackage.objects.filter(
@@ -89,6 +92,9 @@ class EmployeePackageViewSet(AuditMixin, ModelViewSet):
         from apps.workflow.engine import WorkflowEngine
         engine = WorkflowEngine('COMPENSATION_PACKAGE_APPROVAL')
         wf_req = engine.reject(request, pkg.workflow_request, request.data.get('comment', ''))
+        # Still a draft: it can be corrected and sent for approval again.
+        pkg.workflow_request = None
+        pkg.save(update_fields=['workflow_request', 'updated_at'])
         from apps.workflow.serializers import WorkflowRequestSerializer
         return Response(WorkflowRequestSerializer(wf_req).data)
 
@@ -125,7 +131,8 @@ class CompensationChangeViewSet(AuditMixin, ModelViewSet):
         serializer.save(created_by=self.request.user)
 
 
-class BonusCycleViewSet(AuditMixin, ModelViewSet):
+class BonusCycleViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT', 'OPEN')
     queryset = BonusCycle.objects.select_related('created_by').order_by('-year', 'name')
     serializer_class = BonusCycleSerializer
     permission_classes = [IsHRStaff]
@@ -165,7 +172,8 @@ class BonusCycleViewSet(AuditMixin, ModelViewSet):
         return Response(BonusCycleSerializer(cycle).data)
 
 
-class BonusAllocationViewSet(AuditMixin, ModelViewSet):
+class BonusAllocationViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('PENDING',)
     queryset = BonusAllocation.objects.select_related(
         'cycle', 'employee__person', 'approved_by'
     ).order_by('-created_at')
@@ -181,6 +189,7 @@ class BonusAllocationViewSet(AuditMixin, ModelViewSet):
         alloc = self.get_object()
         if alloc.status != BonusAllocation.STATUS_PENDING:
             return Response({'detail': 'Only pending allocations can be approved.'}, status=400)
+        forbid_own_record(request.user, alloc.employee)
         approved_amount = request.data.get('approved_amount', alloc.recommended_amount)
         alloc.status = BonusAllocation.STATUS_APPROVED
         alloc.approved_amount = approved_amount

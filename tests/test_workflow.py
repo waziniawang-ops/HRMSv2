@@ -1,6 +1,10 @@
+import uuid
+
 import pytest
 from apps.workflow.models import WorkflowRule, WorkflowRequest
 from apps.workflow.engine import WorkflowEngine
+
+OBJECT_ID = uuid.uuid4()
 
 
 @pytest.mark.django_db
@@ -11,9 +15,8 @@ class TestWorkflowEngine:
             workflow_code='TEST_APPROVAL',
             module_code='test',
             applies_to='TestObject',
-            name='Test Approval',
             steps=[
-                {'step_number': 1, 'approver_role': 'HR_CHECKER', 'name': 'HR Checker'},
+                {'step': 1, 'role': 'HR_CHECKER'},
             ],
             segregation_of_duties=True,
             maker_cannot_approve=True,
@@ -22,14 +25,14 @@ class TestWorkflowEngine:
 
     def test_create_request(self, hr_maker):
         engine = WorkflowEngine('TEST_APPROVAL')
-        wf_request = engine.create_request(hr_maker, 'TestObject', 'test-123')
+        wf_request = engine.create_request(hr_maker, 'TestObject', OBJECT_ID)
         assert wf_request.status == WorkflowRequest.STATUS_DRAFT
         assert wf_request.steps.count() == 1
 
     def test_submit_request(self, hr_maker):
         from rest_framework.test import APIRequestFactory
         engine = WorkflowEngine('TEST_APPROVAL')
-        wf_request = engine.create_request(hr_maker, 'TestObject', 'test-123')
+        wf_request = engine.create_request(hr_maker, 'TestObject', OBJECT_ID)
         factory = APIRequestFactory()
         request = factory.post('/')
         request.user = hr_maker
@@ -41,7 +44,7 @@ class TestWorkflowEngine:
         from rest_framework.test import APIRequestFactory
         from rest_framework.exceptions import PermissionDenied
         engine = WorkflowEngine('TEST_APPROVAL')
-        wf_request = engine.create_request(hr_maker, 'TestObject', 'test-456')
+        wf_request = engine.create_request(hr_maker, 'TestObject', OBJECT_ID)
         factory = APIRequestFactory()
         submit_req = factory.post('/')
         submit_req.user = hr_maker
@@ -54,7 +57,7 @@ class TestWorkflowEngine:
     def test_approve_by_checker(self, hr_maker, hr_checker):
         from rest_framework.test import APIRequestFactory
         engine = WorkflowEngine('TEST_APPROVAL')
-        wf_request = engine.create_request(hr_maker, 'TestObject', 'test-789')
+        wf_request = engine.create_request(hr_maker, 'TestObject', OBJECT_ID)
         factory = APIRequestFactory()
         submit_req = factory.post('/')
         submit_req.user = hr_maker

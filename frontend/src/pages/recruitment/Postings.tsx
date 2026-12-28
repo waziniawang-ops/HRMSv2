@@ -15,6 +15,9 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { fmt } from '@/lib/utils'
 import api from '@/lib/api'
+import { apiError } from '@/lib/apiError'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
+import { useAuth } from '@/context/AuthContext'
 
 interface Posting {
   id: string
@@ -25,6 +28,7 @@ interface Posting {
   status: string
   requisition: string | null
   requisition_display?: string
+  workflow_request: string | null
   opening_date: string | null
   closing_date: string | null
 }
@@ -34,6 +38,8 @@ interface ApiList<T> { count: number; results: T[] }
 
 const PAGE_SIZE = 15
 const VISIBILITY_OPTIONS = ['INTERNAL', 'EXTERNAL', 'BOTH']
+// Statuses in which the job is still being filled, so it can be closed by hand.
+const LIVE = ['POSTED', 'SCREENING', 'INTERVIEW', 'OFFER_DRAFT', 'OFFER_SUBMITTED', 'OFFER_APPROVED', 'OFFER_ACCEPTED', 'ONBOARDING_STARTED', 'SUSPENDED']
 const POSTING_STATUSES = ['DRAFT', 'POSTED', 'CLOSED', 'CANCELLED']
 
 const emptyForm = {
@@ -41,7 +47,6 @@ const emptyForm = {
   description: '',
   requirements: '',
   visibility: 'EXTERNAL',
-  status: 'DRAFT',
   requisition: '',
   opening_date: '',
   closing_date: '',
@@ -49,6 +54,10 @@ const emptyForm = {
 
 export default function Postings() {
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const has = (...roles: string[]) => roles.some(r => user?.roles?.includes(r) ?? user?.role === r)
+  const canEdit = has('RECRUITER', 'HR_MAKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
+  const canApprove = has('HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -75,19 +84,25 @@ export default function Postings() {
   const create = useMutation({
     mutationFn: (body: typeof emptyForm) => api.post('/recruitment/postings/', body),
     onSuccess: () => { toast.success('Posting created'); qc.invalidateQueries({ queryKey: ['postings'] }); closeModal() },
-    onError: () => toast.error('Failed to create posting'),
+    onError: err => toast.error(apiError(err, 'Failed to create posting')),
   })
 
   const update = useMutation({
     mutationFn: ({ id, ...body }: typeof emptyForm & { id: string }) => api.patch(`/recruitment/postings/${id}/`, body),
     onSuccess: () => { toast.success('Posting updated'); qc.invalidateQueries({ queryKey: ['postings'] }); closeModal() },
-    onError: () => toast.error('Failed to update posting'),
+    onError: err => toast.error(apiError(err, 'Failed to update posting')),
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/recruitment/postings/${id}/`),
     onSuccess: () => { toast.success('Posting deleted'); qc.invalidateQueries({ queryKey: ['postings'] }) },
-    onError: () => toast.error('Cannot delete posting'),
+    onError: err => toast.error(apiError(err, 'Cannot delete posting')),
+  })
+
+  const close = useMutation({
+    mutationFn: (id: string) => api.patch(`/recruitment/postings/${id}/`, { status: 'CLOSED' }),
+    onSuccess: () => { toast.success('Posting closed'); qc.invalidateQueries({ queryKey: ['postings'] }) },
+    onError: err => toast.error(apiError(err, 'Failed to close posting')),
   })
 
   function openCreate() { setEditing(null); setForm(emptyForm); setModalOpen(true) }
@@ -98,7 +113,6 @@ export default function Postings() {
       description: p.description ?? '',
       requirements: p.requirements ?? '',
       visibility: p.visibility,
-      status: p.status,
       requisition: p.requisition ?? '',
       opening_date: p.opening_date ?? '',
       closing_date: p.closing_date ?? '',
@@ -117,6 +131,15 @@ export default function Postings() {
     }
     if (editing) update.mutate({ id: editing.id, ...payload } as unknown as typeof emptyForm & { id: string })
     else create.mutate(payload as unknown as typeof emptyForm)
+  }
+
+  function actionsFor(p: Posting): WorkflowAction[] {
+    if (p.status !== 'DRAFT') return []
+    if (!p.workflow_request) return canEdit ? [{ label: 'Submit', action: 'submit_for_approval' }] : []
+    return canApprove ? [
+      { label: 'Approve & publish', action: 'approve_and_publish', tone: 'good' },
+      { label: 'Reject', action: 'reject', tone: 'bad', reasonField: 'comment' },
+    ] : []
   }
 
   function handleDelete(p: Posting) {
@@ -171,8 +194,14 @@ export default function Postings() {
                       <Td className="text-gray-500">{fmt(p.closing_date)}</Td>
                       <Td>
                         <div className="flex items-center gap-2 justify-end">
+                          <WorkflowActions baseUrl="/recruitment/postings/" id={p.id} queryKey="postings" actions={actionsFor(p)} />
+                          {canEdit && LIVE.includes(p.status) && (
+                            <button onClick={() => close.mutate(p.id)} className="text-xs px-2 py-1 rounded bg-gray-100 text-gray-700 hover:bg-gray-200">Close</button>
+                          )}
+                          {canEdit && <>
                           <button onClick={() => openEdit(p)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" title="Edit"><Pencil size={15} /></button>
                           <button onClick={() => handleDelete(p)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={15} /></button>
+                          </>}
                         </div>
                       </Td>
                     </Tr>
@@ -193,9 +222,6 @@ export default function Postings() {
           <div className="grid grid-cols-2 gap-4">
             <Select label="Visibility" value={form.visibility} onChange={set('visibility')}>
               {VISIBILITY_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
-            </Select>
-            <Select label="Status" value={form.status} onChange={set('status')}>
-              {POSTING_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
           </div>
           <Select label="Requisition" value={form.requisition} onChange={set('requisition')}>

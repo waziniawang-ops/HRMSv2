@@ -1,9 +1,11 @@
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
+from apps.accounts.guards import OwnRecordsMixin
 from apps.accounts.permissions import IsHRStaff, IsInternalUser
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
@@ -39,7 +41,7 @@ class DocTemplateViewSet(AuditMixin, ModelViewSet):
         return [IsHRStaff()]
 
 
-class DocRecordViewSet(AuditMixin, ModelViewSet):
+class DocRecordViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     queryset = DocRecord.objects.select_related(
         'category', 'employee__person', 'template', 'uploaded_by'
     ).order_by('-created_at')
@@ -52,6 +54,11 @@ class DocRecordViewSet(AuditMixin, ModelViewSet):
             return [IsInternalUser()]
         return [IsHRStaff()]
 
+    def own_rows_q(self):
+        # Confidential files (medical, disciplinary…) stay with HR even when
+        # they are about the person asking.
+        return super().own_rows_q() & Q(is_confidential=False, category__is_confidential=False)
+
 
 class DocPolicyViewSet(AuditMixin, ModelViewSet):
     queryset = DocPolicy.objects.select_related('category', 'created_by', 'published_by').order_by('-created_at')
@@ -60,9 +67,13 @@ class DocPolicyViewSet(AuditMixin, ModelViewSet):
     search_fields = ['code', 'name']
 
     def get_permissions(self):
-        if self.action in ['list', 'retrieve', 'pending_acknowledgements']:
+        if self.action in ['list', 'retrieve', 'acknowledge', 'pending_acknowledgements']:
             return [IsInternalUser()]
         return [IsHRStaff()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs if self.request.user.is_hr_staff else qs.filter(status=DocPolicy.STATUS_PUBLISHED)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def publish(self, request, pk=None):

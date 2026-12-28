@@ -30,12 +30,12 @@ export default function ESSRequests() {
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page) })
       if (statusFilter) params.set('status', statusFilter)
-      return api.get(`/ess/requests/?${params}`).then(r => r.data)
+      return api.get(`/ess/ess-requests/?${params}`).then(r => r.data)
     },
   })
 
   const resolve = useMutation({
-    mutationFn: (id: string) => api.post(`/ess/requests/${id}/resolve/`, { resolution_notes: 'Resolved by HR' }),
+    mutationFn: (id: string) => api.post(`/ess/ess-requests/${id}/resolve/`, { resolution_notes: 'Resolved by HR' }),
     onSuccess: () => { toast.success('Request resolved'); qc.invalidateQueries({ queryKey: ['ess-requests'] }) },
     onError: () => toast.error('Failed to resolve'),
   })

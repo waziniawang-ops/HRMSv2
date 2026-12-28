@@ -21,11 +21,11 @@ print("\n[1/9] Creating users (13 roles)...")
 from apps.accounts.models import CustomUser
 
 def make_user(uname, role, utype='INTERNAL', fname='', lname=''):
-    u, _ = CustomUser.objects.get_or_create(username=uname, defaults={
+    u, created = CustomUser.objects.get_or_create(username=uname, defaults={
         'email': f'{uname}@hrms.demo', 'role': role, 'user_type': utype,
         'first_name': fname or uname, 'last_name': lname,
     })
-    if not u.has_usable_password():
+    if created:
         u.set_password('Demo1234!'); u.save()
     return u
 
@@ -43,10 +43,10 @@ talent_u   = make_user('talent_siti',  'TALENT_COMMITTEE', fname='Siti', lname='
 emp_user   = make_user('emp_ali',      'EMPLOYEE',         fname='Ali', lname='bin Hamid')
 ld_checker = make_user('ldc_hassan',   'LD_CHECKER',       fname='Hassan', lname='Osman')
 
-# Make sysadmin a real superuser
+# Make sysadmin a real superuser (its password is set only when it is created)
 sa = CustomUser.objects.get(username='sysadmin')
 sa.is_staff = True; sa.is_superuser = True; sa.role = 'SYSTEM_ADMIN'
-sa.set_password('Demo1234!'); sa.save()
+sa.save()
 
 print(f"  ✓ {CustomUser.objects.count()} users — roles: {', '.join(sorted(set(u.role for u in CustomUser.objects.all())))}")
 

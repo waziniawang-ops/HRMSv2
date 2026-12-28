@@ -1,11 +1,16 @@
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsHRPerformance, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import (
+    FrozenRecordMixin, OwnRecordsMixin, employee_belongs_to, employee_managed_by, forbid_own_record,
+)
 from apps.workflow.engine import WorkflowEngine
 from apps.workflow.models import WorkflowRequest
 from apps.workflow.serializers import WorkflowRequestSerializer
@@ -94,22 +99,16 @@ class CompetencyViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['model']
 
 
-class GoalPlanViewSet(AuditMixin, ModelViewSet):
+class GoalPlanViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('HR_PERFORMANCE',)
+    team_access = 'write'
+    editable_statuses = ('DRAFT',)
+    queryset = GoalPlan.objects.select_related(
+        'employee__person', 'cycle', 'approved_by'
+    ).prefetch_related('goals').order_by('-created_at')
     serializer_class = GoalPlanSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['status', 'employee', 'cycle']
-
-    def get_queryset(self):
-        user = self.request.user
-        qs = GoalPlan.objects.select_related('employee__person', 'cycle', 'approved_by').prefetch_related('goals').order_by('-created_at')
-        if user.is_hr_staff or user.has_role('HR_PERFORMANCE', 'MANAGER', 'HIRING_MANAGER'):
-            return qs
-        from apps.core_hr.models import Employee
-        try:
-            emp = Employee.objects.get(person__user=user)
-            return qs.filter(employee=emp)
-        except Employee.DoesNotExist:
-            return qs.none()
 
     @action(detail=False, methods=['get'])
     def my_plans(self, request):
@@ -135,6 +134,7 @@ class GoalPlanViewSet(AuditMixin, ModelViewSet):
         plan = self.get_object()
         if plan.status not in [GoalPlan.STATUS_SUBMITTED, GoalPlan.STATUS_MANAGER_APPROVED]:
             return Response({'detail': 'Plan not ready for approval.'}, status=400)
+        forbid_own_record(request.user, plan.employee)
         plan.status = GoalPlan.STATUS_HR_APPROVED
         plan.approved_by = request.user
         plan.approved_at = timezone.now()
@@ -159,6 +159,7 @@ class GoalPlanViewSet(AuditMixin, ModelViewSet):
         if not obj.workflow_request:
             return Response({'detail': 'No workflow request found.'}, status=400)
         engine = WorkflowEngine('GOAL_PLAN_APPROVAL')
+        forbid_own_record(request.user, obj.employee)
         wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
         if wf_req.status == WorkflowRequest.STATUS_APPROVED:
             obj.status = GoalPlan.STATUS_HR_APPROVED
@@ -177,47 +178,78 @@ class GoalPlanViewSet(AuditMixin, ModelViewSet):
         return Response(WorkflowRequestSerializer(wf_req).data)
 
 
-class GoalViewSet(AuditMixin, ModelViewSet):
+class GoalViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = 'goal_plan__employee'
+    full_access_roles = ('HR_PERFORMANCE',)
+    team_access = 'write'
+    queryset = Goal.objects.select_related('goal_plan__employee__person').order_by('-weight', 'title')
     serializer_class = GoalSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['goal_plan', 'category', 'status']
-
-    def get_queryset(self):
-        user = self.request.user
-        qs = Goal.objects.select_related('goal_plan__employee__person').order_by('-weight', 'title')
-        if user.is_hr_staff or user.has_role('HR_PERFORMANCE', 'MANAGER', 'HIRING_MANAGER'):
-            return qs
-        from apps.core_hr.models import Employee
-        try:
-            emp = Employee.objects.get(person__user=user)
-            return qs.filter(goal_plan__employee=emp)
-        except Employee.DoesNotExist:
-            return qs.none()
-
-
-class GoalProgressViewSet(AuditMixin, ModelViewSet):
+class GoalProgressViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = 'goal__goal_plan__employee'
+    full_access_roles = ('HR_PERFORMANCE',)
+    team_access = 'write'
     queryset = GoalProgress.objects.select_related('goal', 'recorded_by').order_by('-update_date')
     serializer_class = GoalProgressSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['goal']
 
 
-class ReviewFormViewSet(AuditMixin, ModelViewSet):
+class ReviewAccessMixin(OwnRecordsMixin):
+    """Who sees and fills in a review form (and the ratings on it).
+
+    The person reviewed writes only their self assessment, and sees what others
+    wrote once it is submitted. The named reviewer and the line manager write
+    the other forms.
+    """
+    full_access_roles = ('HR_PERFORMANCE',)
+    form_prefix = ''
+
+    def own_rows_q(self):
+        user, p = self.request.user, self.form_prefix
+        about_me = Q(**{f'{p}employee__person__user': user})
+        return (
+            about_me & (Q(**{f'{p}review_type': ReviewForm.TYPE_SELF})
+                        | Q(**{f'{p}status__in': [ReviewForm.STATUS_SUBMITTED, ReviewForm.STATUS_ACKNOWLEDGED]}))
+        ) | Q(**{f'{p}employee__manager__person__user': user}) | Q(**{f'{p}reviewer': user})
+
+    def may_write_form(self, employee, review_type, reviewer=None):
+        user = self.request.user
+        if employee_belongs_to(employee, user):
+            return review_type == ReviewForm.TYPE_SELF
+        return reviewer == user or (
+            review_type != ReviewForm.TYPE_SELF and employee_managed_by(employee, user)
+        )
+
+    def check_form(self, form):
+        if not self.has_full_access() and not self.may_write_form(form.employee, form.review_type, form.reviewer):
+            raise PermissionDenied('You cannot fill in this review.')
+
+
+class ReviewFormViewSet(ReviewAccessMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT', 'IN_PROGRESS')
+    queryset = ReviewForm.objects.select_related(
+        'cycle', 'employee__person', 'reviewer'
+    ).prefetch_related('ratings').order_by('-created_at')
     serializer_class = ReviewFormSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['cycle', 'employee', 'review_type', 'status']
 
-    def get_queryset(self):
-        user = self.request.user
-        qs = ReviewForm.objects.select_related('cycle', 'employee__person', 'reviewer').prefetch_related('ratings').order_by('-created_at')
-        if user.is_hr_staff or user.has_role('HR_PERFORMANCE', 'MANAGER', 'HIRING_MANAGER'):
-            return qs
-        from apps.core_hr.models import Employee
-        try:
-            emp = Employee.objects.get(person__user=user)
-            return qs.filter(employee=emp)
-        except Employee.DoesNotExist:
-            return qs.none()
+    def check_ownership(self, serializer=None, instance=None):
+        if self.has_full_access():
+            return
+        if instance is not None:
+            self.check_form(instance)
+            for name in ('employee', 'reviewer', 'review_type'):
+                if serializer and name in serializer.validated_data \
+                        and serializer.validated_data[name] != getattr(instance, name):
+                    raise PermissionDenied('Only HR can reassign a review.')
+        elif not self.may_write_form(
+            # A named reviewer on a new form proves nothing: the caller typed it.
+            serializer.validated_data['employee'], serializer.validated_data['review_type'],
+        ):
+            raise PermissionDenied('You can only start your own self assessment or a review of your team.')
 
     @action(detail=False, methods=['get'])
     def my_reviews(self, request):
@@ -226,12 +258,13 @@ class ReviewFormViewSet(AuditMixin, ModelViewSet):
             employee = Employee.objects.get(person__user=request.user)
         except Employee.DoesNotExist:
             return Response({'detail': 'No employee record found.'}, status=404)
-        reviews = ReviewForm.objects.filter(employee=employee).order_by('-created_at')
+        reviews = self.get_queryset().filter(employee=employee).order_by('-created_at')
         return Response(ReviewFormSerializer(reviews, many=True).data)
 
     @action(detail=True, methods=['post'])
     def submit(self, request, pk=None):
         form = self.get_object()
+        self.check_form(form)
         if form.status != ReviewForm.STATUS_IN_PROGRESS:
             return Response({'detail': 'Only in-progress forms can be submitted.'}, status=400)
         form.status = ReviewForm.STATUS_SUBMITTED
@@ -243,6 +276,8 @@ class ReviewFormViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def acknowledge(self, request, pk=None):
         form = self.get_object()
+        if not employee_belongs_to(form.employee, request.user):
+            raise PermissionDenied('Only the person reviewed can acknowledge the review.')
         if form.status != ReviewForm.STATUS_SUBMITTED:
             return Response({'detail': 'Only submitted forms can be acknowledged.'}, status=400)
         form.status = ReviewForm.STATUS_ACKNOWLEDGED
@@ -253,6 +288,7 @@ class ReviewFormViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
+        self.check_form(obj)
         engine = WorkflowEngine('PERFORMANCE_REVIEW_APPROVAL')
         if not obj.workflow_request:
             wf_req = engine.create_request(request.user, 'ReviewForm', obj.id)
@@ -267,6 +303,7 @@ class ReviewFormViewSet(AuditMixin, ModelViewSet):
         if not obj.workflow_request:
             return Response({'detail': 'No workflow request found.'}, status=400)
         engine = WorkflowEngine('PERFORMANCE_REVIEW_APPROVAL')
+        forbid_own_record(request.user, obj.employee)
         wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
         return Response(WorkflowRequestSerializer(wf_req).data)
 
@@ -280,11 +317,20 @@ class ReviewFormViewSet(AuditMixin, ModelViewSet):
         return Response(WorkflowRequestSerializer(wf_req).data)
 
 
-class ReviewRatingViewSet(AuditMixin, ModelViewSet):
+class ReviewRatingViewSet(ReviewAccessMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    form_prefix = 'review_form__'
+    frozen_by = 'review_form'
+    editable_statuses = ('DRAFT', 'IN_PROGRESS')
     queryset = ReviewRating.objects.select_related('review_form', 'competency', 'goal').all()
     serializer_class = ReviewRatingSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['review_form', 'competency', 'goal']
+
+    def check_ownership(self, serializer=None, instance=None):
+        if instance is not None:
+            self.check_form(instance.review_form)
+        if serializer and 'review_form' in serializer.validated_data:
+            self.check_form(serializer.validated_data['review_form'])
 
 
 class CalibrationSessionViewSet(AuditMixin, ModelViewSet):
@@ -369,7 +415,10 @@ class ImprovementPlanViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['status', 'employee', 'cycle']
 
 
-class CheckInViewSet(AuditMixin, ModelViewSet):
+class CheckInViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('HR_PERFORMANCE',)
+    owner_user_paths = ('manager__person__user',)
+    team_access = 'write'
     queryset = CheckIn.objects.select_related(
         'employee__person', 'manager__person', 'cycle'
     ).order_by('-check_in_date')

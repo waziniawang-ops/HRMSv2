@@ -8,9 +8,10 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import (
     IsHRMaker, IsHRChecker, IsRecruiter, IsInternalUser, IsApplicant, IsInterviewer,
-    IsFinanceChecker,
+    IsFinanceChecker, IsHiringManager,
 )
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin
 from apps.workflow.engine import WorkflowEngine
 from apps.workflow.models import WorkflowRequest
 from apps.workflow.serializers import WorkflowRequestSerializer
@@ -22,7 +23,7 @@ from .serializers import (
     JobRequisitionSerializer, JobPostingSerializer, JobPostingPublicSerializer,
     ApplicantSerializer, ApplicantProfileSerializer, ApplicationSerializer,
     InterviewSerializer, InterviewFeedbackSerializer, OfferSerializer,
-    ApplicantDocumentSerializer,
+    ApplicantDocumentSerializer, OwnApplicationSerializer, OwnOfferSerializer,
 )
 
 
@@ -111,14 +112,22 @@ def _create_onboarding_case(offer):
 
 # ── ViewSets ──────────────────────────────────────────────────────────────────
 
-class JobRequisitionViewSet(AuditMixin, ModelViewSet):
+class JobRequisitionViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT',)
     queryset = JobRequisition.objects.select_related(
         'position', 'requested_by'
     ).order_by('-created_at')
     serializer_class = JobRequisitionSerializer
-    permission_classes = [IsHRMaker]
     filterset_fields = ['status', 'hiring_reason', 'position__org_unit']
     search_fields = ['requisition_number', 'justification']
+
+    def get_permissions(self):
+        # The workflow step decides which of these roles may act, and when.
+        if self.action in ['approve', 'reject']:
+            return [(IsHRChecker | IsHiringManager)()]
+        if self.action in ['list', 'retrieve']:
+            return [(IsRecruiter | IsHRChecker | IsHiringManager)()]
+        return [IsHRMaker()]
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
     def submit(self, request, pk=None):
@@ -181,9 +190,15 @@ class JobRequisitionViewSet(AuditMixin, ModelViewSet):
 
 class JobPostingViewSet(AuditMixin, ModelViewSet):
     serializer_class = JobPostingSerializer
-    permission_classes = [IsRecruiter]
     filterset_fields = ['status', 'visibility', 'requisition']
     search_fields = ['title', 'description']
+
+    def get_permissions(self):
+        if self.action in ['approve_and_publish', 'reject']:
+            return [IsHRChecker()]
+        if self.action in ['list', 'retrieve']:
+            return [(IsRecruiter | IsHRChecker)()]
+        return [IsRecruiter()]
 
     def get_queryset(self):
         return JobPosting.objects.select_related('requisition', 'created_by').order_by('-created_at')
@@ -225,6 +240,9 @@ class JobPostingViewSet(AuditMixin, ModelViewSet):
             return Response({'detail': 'No workflow request found.'}, status=400)
         engine = WorkflowEngine('JOB_POSTING_APPROVAL')
         wf_req = engine.reject(request, posting.workflow_request, request.data.get('comment', ''))
+        # Still a draft: it can be corrected and sent for approval again.
+        posting.workflow_request = None
+        posting.save(update_fields=['workflow_request'])
         return Response(WorkflowRequestSerializer(wf_req).data)
 
 
@@ -247,7 +265,10 @@ class PublicJobDetailView(generics.RetrieveAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        return JobPosting.objects.filter(status=JobPosting.STATUS_POSTED)
+        return JobPosting.objects.filter(
+            status=JobPosting.STATUS_POSTED,
+            visibility__in=[JobPosting.VISIBILITY_EXTERNAL, JobPosting.VISIBILITY_BOTH],
+        )
 
 
 class ApplicantViewSet(AuditMixin, ModelViewSet):
@@ -294,13 +315,19 @@ class ApplicationViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['stage', 'job_posting']
 
     def get_permissions(self):
-        if self.action in ['create', 'list', 'retrieve']:
+        if self.action in ['create', 'list', 'retrieve', 'withdraw']:
             return [(IsApplicant | IsRecruiter)()]
         return [IsRecruiter()]
 
+    def get_serializer_class(self):
+        user = self.request.user
+        if user.is_authenticated and user.is_applicant_user:
+            return OwnApplicationSerializer
+        return ApplicationSerializer
+
     def get_queryset(self):
         user = self.request.user
-        if user.role == 'APPLICANT':
+        if user.is_applicant_user:
             return Application.objects.filter(applicant__user=user).order_by('-applied_at')
         return Application.objects.select_related(
             'applicant', 'job_posting'
@@ -346,9 +373,11 @@ class ApplicationViewSet(AuditMixin, ModelViewSet):
         app = self.get_object()
         if app.applicant.user != request.user:
             return Response({'detail': 'Not your application.'}, status=403)
+        if app.stage in [Application.STATUS_HIRED, Application.STATUS_REJECTED, Application.STATUS_WITHDRAWN]:
+            return Response({'detail': 'This application is already closed.'}, status=400)
         app.stage = Application.STATUS_WITHDRAWN
         app.save()
-        return Response(ApplicationSerializer(app, context={'request': request}).data)
+        return Response(self.get_serializer(app).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def submit_for_approval(self, request, pk=None):
@@ -458,15 +487,37 @@ class InterviewFeedbackViewSet(AuditMixin, ModelViewSet):
         return super().update(request, *args, **kwargs)
 
 
-class OfferViewSet(AuditMixin, ModelViewSet):
+class OfferViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT',)
     queryset = Offer.objects.select_related('application', 'position', 'grade').order_by('-created_at')
     serializer_class = OfferSerializer
     filterset_fields = ['status', 'application']
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
-            return [(IsRecruiter | IsFinanceChecker)()]
+            return [(IsRecruiter | IsHRChecker | IsFinanceChecker | IsApplicant)()]
+        if self.action in ['approve', 'reject']:
+            return [(IsHRChecker | IsFinanceChecker)()]
+        if self.action in ['accept', 'decline']:
+            # Recruiters record answers given on paper or by phone.
+            return [(IsApplicant | IsRecruiter)()]
         return [IsRecruiter()]
+
+    def get_serializer_class(self):
+        user = self.request.user
+        if user.is_authenticated and user.is_applicant_user:
+            return OwnOfferSerializer
+        return OfferSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.is_authenticated and user.is_applicant_user:
+            return qs.filter(
+                application__applicant__user=user,
+                status__in=[Offer.STATUS_SENT, Offer.STATUS_ACCEPTED, Offer.STATUS_DECLINED],
+            )
+        return qs
 
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def submit_for_approval(self, request, pk=None):
@@ -485,7 +536,7 @@ class OfferViewSet(AuditMixin, ModelViewSet):
         _advance_posting(offer.application, JobPosting.STATUS_OFFER_SUBMITTED)
         return Response(WorkflowRequestSerializer(wf_req).data)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsFinanceChecker])
+    @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         offer = self.get_object()
         if not offer.workflow_request:
@@ -499,13 +550,24 @@ class OfferViewSet(AuditMixin, ModelViewSet):
             _advance_posting(offer.application, JobPosting.STATUS_OFFER_APPROVED)
         return Response(WorkflowRequestSerializer(wf_req).data)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsApplicant])
+    @action(detail=True, methods=['post'])
+    def reject(self, request, pk=None):
+        offer = self.get_object()
+        if not offer.workflow_request:
+            return Response({'detail': 'No workflow request found.'}, status=400)
+        engine = WorkflowEngine('OFFER_APPROVAL')
+        wf_req = engine.reject(request, offer.workflow_request, request.data.get('comment', ''))
+        # Back to draft so the recruiter can correct it and send it again.
+        offer.status = Offer.STATUS_DRAFT
+        offer.workflow_request = None
+        offer.save()
+        return Response(WorkflowRequestSerializer(wf_req).data)
+
+    @action(detail=True, methods=['post'])
     def accept(self, request, pk=None):
         offer = self.get_object()
         if offer.status != Offer.STATUS_SENT:
             return Response({'detail': 'Only sent offers can be accepted.'}, status=400)
-        if offer.application.applicant.user != request.user:
-            return Response({'detail': 'This offer is not for you.'}, status=403)
         offer.status = Offer.STATUS_ACCEPTED
         offer.accepted_at = timezone.now()
         offer.save()
@@ -515,26 +577,29 @@ class OfferViewSet(AuditMixin, ModelViewSet):
         application.save()
 
         log_action(request, 'APPROVE', 'Offer', str(offer.id), module='recruitment',
-                   after_json={'status': 'ACCEPTED'})
+                   after_json={'status': 'ACCEPTED'},
+                   extra={'recorded_by_staff': not request.user.is_applicant_user})
 
         # AUTO: advance posting and create onboarding case
         _advance_posting(application, JobPosting.STATUS_ONBOARDING_STARTED)
         onboarding_case = _create_onboarding_case(offer)
 
         return Response({
-            **OfferSerializer(offer, context={'request': request}).data,
+            **self.get_serializer(offer).data,
             'onboarding_case_id': str(onboarding_case.id),
         })
 
-    @action(detail=True, methods=['post'], permission_classes=[IsApplicant])
+    @action(detail=True, methods=['post'])
     def decline(self, request, pk=None):
         offer = self.get_object()
-        if offer.application.applicant.user != request.user:
-            return Response({'detail': 'This offer is not for you.'}, status=403)
+        if offer.status != Offer.STATUS_SENT:
+            return Response({'detail': 'Only sent offers can be declined.'}, status=400)
         offer.status = Offer.STATUS_DECLINED
         offer.declined_reason = request.data.get('reason', '')
         offer.save()
-        return Response(OfferSerializer(offer, context={'request': request}).data)
+        log_action(request, 'DECLINE', 'Offer', str(offer.id), module='recruitment',
+                   extra={'recorded_by_staff': not request.user.is_applicant_user})
+        return Response(self.get_serializer(offer).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def send(self, request, pk=None):

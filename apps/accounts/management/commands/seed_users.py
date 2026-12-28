@@ -38,7 +38,13 @@ LABELS = {
 
 
 class Command(BaseCommand):
-    help = 'Create all demo users with Demo1234! password (safe to re-run)'
+    help = 'Create all demo users with Demo1234! password (existing accounts are left alone)'
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--reset', action='store_true',
+            help='Also put existing demo accounts back to their demo password and role',
+        )
 
     def handle(self, *args, **options):
         self.stdout.write('\n' + '=' * 50)
@@ -61,7 +67,9 @@ class Command(BaseCommand):
                     'is_superuser': is_superuser,
                 },
             )
-            # Always reset password and role in case of re-run
+            if not created and not options['reset']:
+                self.stdout.write(f'  [kept]    {username:<15} — {LABELS[username]}')
+                continue
             user.set_password(PASSWORD)
             user.role = role
             user.is_staff = is_staff
@@ -81,5 +89,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'  Done: {created_count} created, {updated_count} updated'
         ))
-        self.stdout.write(f'  Password for all accounts: {PASSWORD}')
+        self.stdout.write(f'  Password for accounts created or reset: {PASSWORD}')
         self.stdout.write('=' * 50 + '\n')

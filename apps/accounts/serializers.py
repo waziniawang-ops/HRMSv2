@@ -1,8 +1,34 @@
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.utils import get_md5_hash_password
 from .models import CustomUser, Role
+
+
+def check_password_strength(password, user, field='password'):
+    """Runs AUTH_PASSWORD_VALIDATORS and reports problems against `field`."""
+    try:
+        validate_password(password, user)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError({field: list(exc.messages)})
+
+
+class SessionRefreshSerializer(TokenRefreshSerializer):
+    """Refuses refresh tokens issued before the user's last password change.
+    (CHECK_REVOKE_TOKEN on its own only covers access tokens.)"""
+
+    def validate(self, attrs):
+        token = self.token_class(attrs['refresh'])
+        user = CustomUser.objects.filter(pk=token.get(jwt_settings.USER_ID_CLAIM)).first()
+        if user is None or token.get(jwt_settings.REVOKE_TOKEN_CLAIM) != get_md5_hash_password(user.password):
+            raise InvalidToken('Please sign in again.')
+        return super().validate(attrs)
 
 
 class RoleSerializer(serializers.ModelSerializer):
@@ -25,6 +51,10 @@ class RegisterSerializer(serializers.ModelSerializer):
     def validate(self, data):
         if data['password'] != data['password_confirm']:
             raise serializers.ValidationError({'password_confirm': 'Passwords do not match.'})
+        check_password_strength(data['password'], CustomUser(
+            username=data.get('username', ''), email=data.get('email', ''),
+            first_name=data.get('first_name', ''), last_name=data.get('last_name', ''),
+        ))
         return data
 
     def create(self, validated_data):
@@ -47,7 +77,7 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True)
 
     def validate(self, data):
-        user = authenticate(username=data['username'], password=data['password'])
+        user = authenticate(self.context.get('request'), username=data['username'], password=data['password'])
         if not user:
             raise serializers.ValidationError('Invalid credentials.')
         if not user.is_active:
@@ -69,6 +99,9 @@ class UserSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'date_joined', 'last_login', 'user_type', 'role', 'roles', 'enabled_modules',
+            # Used for a person's own profile: SSO matches accounts by email, so
+            # changing it — or these flags — is left to an administrator.
+            'email', 'is_active', 'is_email_verified',
         ]
 
     def get_roles(self, obj) -> list[str]:
@@ -113,6 +146,10 @@ class UserCreateSerializer(serializers.ModelSerializer):
         plan) against active INTERNAL users — the billed seats. Only blocks a
         write that newly consumes a seat (create, reactivate, EXTERNAL->INTERNAL);
         it never evicts anyone already over a lowered limit."""
+        if attrs.get('password'):
+            check_password_strength(attrs['password'], self.instance or CustomUser(
+                username=attrs.get('username', ''), email=attrs.get('email', ''),
+            ))
         if settings.SEAT_LIMIT is not None:
             was_consuming = bool(
                 self.instance and self.instance.is_active
@@ -154,6 +191,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         role_codes = validated_data.pop('role_codes', None)
         password = validated_data.pop('password', None)
+        old_role = instance.role
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         if password:
@@ -161,6 +199,11 @@ class UserCreateSerializer(serializers.ModelSerializer):
         instance.save()
         if role_codes is not None:
             self._sync_roles(instance, role_codes)
+        elif instance.role != old_role:
+            # The old primary role must not linger as an extra role, or a
+            # demoted user would keep its permissions.
+            instance.roles.remove(*Role.objects.filter(code=old_role))
+            instance.roles.add(*Role.objects.filter(code=instance.role))
         return instance
 
 
@@ -172,6 +215,7 @@ class ChangePasswordSerializer(serializers.Serializer):
     def validate(self, data):
         if data['new_password'] != data['new_password_confirm']:
             raise serializers.ValidationError({'new_password_confirm': 'Passwords do not match.'})
+        check_password_strength(data['new_password'], self.context['request'].user, 'new_password')
         return data
 
     def validate_old_password(self, value):

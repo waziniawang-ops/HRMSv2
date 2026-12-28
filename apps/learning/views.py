@@ -6,6 +6,7 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRStaff, IsLDOfficer, IsLDChecker, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
 from apps.workflow.engine import WorkflowEngine
 from apps.workflow.models import WorkflowRequest
 from apps.workflow.serializers import WorkflowRequestSerializer
@@ -30,6 +31,10 @@ class CourseViewSet(AuditMixin, ModelViewSet):
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
+            return [(IsLDOfficer | IsLDChecker)()]
+        if self.action == 'publish':
+            return [IsLDChecker()]
+        if self.action in ['workflow_approve', 'workflow_reject']:
             return [(IsLDOfficer | IsLDChecker)()]
         return [IsLDOfficer()]
 
@@ -99,7 +104,8 @@ class AssignmentRuleViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['trigger', 'is_active']
 
 
-class LearningAssignmentViewSet(AuditMixin, ModelViewSet):
+class LearningAssignmentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('LD_OFFICER', 'LD_CHECKER')
     queryset = LearningAssignment.objects.select_related(
         'employee__person', 'course', 'learning_path'
     ).order_by('-created_at')
@@ -141,7 +147,8 @@ class CourseSessionViewSet(AuditMixin, ModelViewSet):
         return Response(CourseSessionSerializer(session).data)
 
 
-class EnrollmentViewSet(AuditMixin, ModelViewSet):
+class EnrollmentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('LD_OFFICER', 'LD_CHECKER')
     queryset = Enrollment.objects.select_related('employee__person', 'course_session__course').all()
     serializer_class = EnrollmentSerializer
     permission_classes = [IsInternalUser]
@@ -156,11 +163,17 @@ class EnrollmentViewSet(AuditMixin, ModelViewSet):
         return Response(EnrollmentSerializer(enrollment).data)
 
 
-class AssessmentViewSet(AuditMixin, ModelViewSet):
+class AssessmentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('LD_OFFICER', 'LD_CHECKER')
     queryset = Assessment.objects.select_related('employee__person', 'course').order_by('-attempted_at')
     serializer_class = AssessmentSerializer
-    permission_classes = [IsInternalUser]
     filterset_fields = ['course', 'employee', 'is_passed']
+
+    def get_permissions(self):
+        # Scores are recorded by L&D, not by the person being assessed.
+        if self.action in ['list', 'retrieve']:
+            return [IsInternalUser()]
+        return [(IsHRStaff | IsLDOfficer | IsLDChecker)()]
 
 
 class CourseCompletionViewSet(AuditMixin, ModelViewSet):
@@ -189,7 +202,11 @@ class CourseCompletionViewSet(AuditMixin, ModelViewSet):
         log_action(self.request, 'CREATE', 'CourseCompletion', str(completion.id), module='learning')
 
 
-class TrainingRequestViewSet(AuditMixin, ModelViewSet):
+class TrainingRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('LD_OFFICER', 'LD_CHECKER')
+    editable_statuses = ('PENDING',)
+    # Managers are the first approval step, so they see their team's requests.
+    team_access = 'read'
     queryset = TrainingRequest.objects.select_related('employee__person').order_by('-created_at')
     serializer_class = TrainingRequestSerializer
     permission_classes = [IsInternalUser]
@@ -200,6 +217,7 @@ class TrainingRequestViewSet(AuditMixin, ModelViewSet):
         req = self.get_object()
         if req.status != TrainingRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
+        forbid_own_record(request.user, req.employee)
         req.status = TrainingRequest.STATUS_APPROVED
         req.reviewed_by = request.user
         req.reviewed_at = timezone.now()
@@ -237,6 +255,7 @@ class TrainingRequestViewSet(AuditMixin, ModelViewSet):
         if not obj.workflow_request:
             return Response({'detail': 'No workflow request found.'}, status=400)
         engine = WorkflowEngine('TRAINING_ASSIGNMENT_APPROVAL')
+        forbid_own_record(request.user, obj.employee)
         wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
         if wf_req.status == WorkflowRequest.STATUS_APPROVED:
             obj.status = TrainingRequest.STATUS_APPROVED
@@ -303,7 +322,8 @@ class SkillGapViewSet(AuditMixin, ModelViewSet):
         return Response(WorkflowRequestSerializer(wf_req).data)
 
 
-class LearningTranscriptViewSet(AuditMixin, ModelViewSet):
+class LearningTranscriptViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('LD_OFFICER', 'LD_CHECKER')
     queryset = LearningTranscript.objects.select_related('employee__person').order_by('employee__employee_number')
     serializer_class = LearningTranscriptSerializer
     filterset_fields = ['employee']

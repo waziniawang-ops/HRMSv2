@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -7,7 +8,7 @@ from .models import (
 )
 
 
-class WorkforcePlanSerializer(serializers.ModelSerializer):
+class WorkforcePlanSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     org_unit_name = serializers.CharField(source='org_unit.name', read_only=True)
     prepared_by_display = serializers.CharField(source='prepared_by.get_full_name', read_only=True)
 
@@ -32,7 +33,10 @@ class AttendancePolicySerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
-class AttendanceLogSerializer(serializers.ModelSerializer):
+class AttendanceLogSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('is_late',)
+    controlled_exempt_roles = HR_ROLES
+
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
 
     class Meta:
@@ -79,7 +83,7 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             'start_date', 'end_date', 'days_requested', 'reason', 'status',
             'reviewed_by', 'reviewed_at', 'review_notes', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'status', 'reviewed_by', 'reviewed_at', 'created_at', 'updated_at']
+        read_only_fields = ['review_notes', 'id', 'status', 'reviewed_by', 'reviewed_at', 'created_at', 'updated_at']
 
 
 class OvertimeRequestSerializer(serializers.ModelSerializer):

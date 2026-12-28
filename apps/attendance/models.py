@@ -30,8 +30,11 @@ class FaceDescriptor(models.Model):
     @classmethod
     def find_best_match(cls, descriptor, threshold=0.55):
         """Return (FaceDescriptor, distance) or (None, None) if no match below threshold."""
+        from apps.core_hr.leavers import LEAVER_STATUSES
         best, best_dist = None, float('inf')
-        for fd in cls.objects.select_related('employee__person').all():
+        for fd in cls.objects.select_related('employee__person').exclude(
+            employee__employment_status__in=LEAVER_STATUSES
+        ):
             dist = cls.euclidean(descriptor, fd.descriptor)
             if dist < best_dist:
                 best_dist = dist

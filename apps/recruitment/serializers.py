@@ -1,11 +1,15 @@
+from django.utils import timezone
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import (
     JobRequisition, JobPosting, Applicant, ApplicantProfile,
     Application, Interview, InterviewFeedback, Offer, ApplicantDocument,
 )
 
 
-class JobRequisitionSerializer(serializers.ModelSerializer):
+class JobRequisitionSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {(s, 'CANCELLED') for s in ('DRAFT', 'SUBMITTED', 'CHECKED', 'APPROVED')}
+
     position_display = serializers.CharField(source='position.title', read_only=True)
     requested_by_display = serializers.SerializerMethodField()
 
@@ -27,7 +31,16 @@ class JobRequisitionSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class JobPostingSerializer(serializers.ModelSerializer):
+class JobPostingSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    # Publishing needs approval; taking an advert down doesn't.
+    manual_transitions = {
+        (live, end)
+        for live in ('DRAFT', 'POSTED', 'SCREENING', 'INTERVIEW', 'OFFER_DRAFT', 'OFFER_SUBMITTED',
+                     'OFFER_APPROVED', 'OFFER_ACCEPTED', 'ONBOARDING_STARTED', 'SUSPENDED')
+        for end in ('SUSPENDED', 'CLOSED', 'CANCELLED')
+        if (live, end) != ('DRAFT', 'SUSPENDED')
+    }
+
     requisition_display = serializers.SerializerMethodField()
 
     class Meta:
@@ -108,6 +121,35 @@ class ApplicationSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
+class OwnApplicationSerializer(serializers.ModelSerializer):
+    """What a candidate sees and sends. Scores, notes and rejection reasons are internal."""
+    job_title = serializers.CharField(source='job_posting.title', read_only=True)
+
+    class Meta:
+        model = Application
+        fields = [
+            'id', 'job_posting', 'job_title', 'applicant', 'stage',
+            'cover_letter', 'screening_answers', 'applied_at', 'updated_at',
+        ]
+        read_only_fields = ['id', 'applicant', 'stage', 'applied_at', 'updated_at']
+
+    def validate_job_posting(self, posting):
+        if posting.status != JobPosting.STATUS_POSTED or posting.visibility not in (
+            JobPosting.VISIBILITY_EXTERNAL, JobPosting.VISIBILITY_BOTH,
+        ) or (posting.closing_date and posting.closing_date < timezone.localdate()):
+            raise serializers.ValidationError('This job is not open for applications.')
+        applicant = getattr(self.context['request'].user, 'applicant', None)
+        if applicant and posting.applications.filter(applicant=applicant).exists():
+            raise serializers.ValidationError('You have already applied for this job.')
+        return posting
+
+    def create(self, validated_data):
+        applicant = getattr(self.context['request'].user, 'applicant', None)
+        if applicant is None:
+            raise serializers.ValidationError('No applicant profile found for this user.')
+        return super().create({**validated_data, 'applicant': applicant})
+
+
 class InterviewFeedbackSerializer(serializers.ModelSerializer):
     interviewer_display = serializers.SerializerMethodField()
 
@@ -157,7 +199,9 @@ class InterviewSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class OfferSerializer(serializers.ModelSerializer):
+class OfferSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('APPROVED', 'REVOKED'), ('SENT', 'REVOKED'), ('SENT', 'EXPIRED')}
+
     applicant_name = serializers.CharField(
         source='application.applicant.full_name', read_only=True
     )
@@ -177,6 +221,20 @@ class OfferSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data['created_by'] = self.context['request'].user
         return super().create(validated_data)
+
+
+class OwnOfferSerializer(serializers.ModelSerializer):
+    """An offer as its candidate sees it, without the internal notes."""
+    position_display = serializers.CharField(source='position.title', read_only=True)
+
+    class Meta:
+        model = Offer
+        fields = [
+            'id', 'offer_number', 'application', 'position_display', 'basic_salary', 'allowances',
+            'total_package', 'employment_type', 'start_date', 'status', 'expiry_date',
+            'offer_letter', 'accepted_at', 'declined_reason',
+        ]
+        read_only_fields = fields
 
 
 class ApplicantDocumentSerializer(serializers.ModelSerializer):

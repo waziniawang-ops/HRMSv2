@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as faceapi from 'face-api.js'
-import axios from 'axios'
+import axios, { isAxiosError } from 'axios'
 import { CheckCircle, LogIn, LogOut, AlertCircle, Camera, RefreshCw, Clock } from 'lucide-react'
 import { APP_NAME } from '@/lib/branding'
+import { apiError } from '@/lib/apiError'
 
-type KioskState = 'loading_models' | 'starting_camera' | 'scanning' | 'verifying' | 'result' | 'no_match' | 'camera_error' | 'model_error'
+type KioskState = 'not_activated' | 'loading_models' | 'starting_camera' | 'scanning' | 'verifying' | 'result' | 'no_match' | 'camera_error' | 'model_error'
 
 interface VerifyResult {
   match: boolean
@@ -21,6 +22,8 @@ const MODELS_URL = `${import.meta.env.BASE_URL}models`
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1'
 const RESULT_DISPLAY_MS = 4000
 const NO_MATCH_DISPLAY_MS = 2500
+// Proves to the server that HR set this device up; it can only record attendance.
+const TOKEN_KEY = 'kiosk_token'
 const DEBOUNCE_DETECT_MS = 1200  // wait for stable face before calling API
 
 export default function Kiosk() {
@@ -31,7 +34,8 @@ export default function Kiosk() {
   const lastFaceAtRef = useRef<number>(0)
   const verifyingRef = useRef(false)
 
-  const [kioskState, setKioskState] = useState<KioskState>('loading_models')
+  const [kioskState, setKioskState] = useState<KioskState>(
+    () => localStorage.getItem(TOKEN_KEY) ? 'loading_models' : 'not_activated')
   const [result, setResult] = useState<VerifyResult | null>(null)
   const [clock, setClock] = useState(new Date())
   const [faceBox, setFaceBox] = useState<faceapi.Box | null>(null)
@@ -42,10 +46,12 @@ export default function Kiosk() {
     return () => clearInterval(t)
   }, [])
 
+  const activated = kioskState !== 'not_activated'
   useEffect(() => {
+    if (!activated) return
     initKiosk()
     return () => teardown()
-  }, [])
+  }, [activated])
 
   async function initKiosk() {
     // Load models
@@ -143,7 +149,9 @@ export default function Kiosk() {
       }
 
       const descriptor = Array.from(detection.descriptor)
-      const { data } = await axios.post<VerifyResult>(`${API_BASE}/attendance/verify/`, { descriptor })
+      const { data } = await axios.post<VerifyResult>(`${API_BASE}/attendance/verify/`, {
+        descriptor, kiosk_token: localStorage.getItem(TOKEN_KEY),
+      })
 
       setResult(data)
       setKioskState(data.match ? 'result' : 'no_match')
@@ -155,9 +163,14 @@ export default function Kiosk() {
         verifyingRef.current = false
         setKioskState('scanning')
       }, delay)
-    } catch {
+    } catch (err) {
       verifyingRef.current = false
-      setKioskState('scanning')
+      if (isAxiosError(err) && err.response?.data?.code === 'kiosk_not_activated') {
+        localStorage.removeItem(TOKEN_KEY)
+        setKioskState('not_activated')
+      } else {
+        setKioskState('scanning')
+      }
     }
   }, [])
 
@@ -185,6 +198,13 @@ export default function Kiosk() {
 
       {/* Main content */}
       <div className="flex-1 flex flex-col items-center justify-center gap-6 p-8">
+
+        {!activated && (
+          <ActivateKiosk onActivated={token => {
+            localStorage.setItem(TOKEN_KEY, token)
+            setKioskState('loading_models')
+          }} />
+        )}
 
         {/* Loading states */}
         {(kioskState === 'loading_models' || kioskState === 'starting_camera') && (
@@ -312,5 +332,47 @@ export default function Kiosk() {
         })()}
       </div>
     </div>
+  )
+}
+
+/** HR signs in once per device. Their login is used for this one call and never stored. */
+function ActivateKiosk({ onActivated }: { onActivated: (token: string) => void }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [device, setDevice] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function activate(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const { data: session } = await axios.post(`${API_BASE}/auth/login/`, { username, password })
+      const headers = { Authorization: `Bearer ${session.access}` }
+      const { data } = await axios.post(`${API_BASE}/attendance/kiosk/activate/`, { device }, { headers })
+      axios.post(`${API_BASE}/auth/logout/`, { refresh: session.refresh }, { headers }).catch(() => {})
+      onActivated(data.kiosk_token)
+    } catch (err) {
+      setError(apiError(err, 'Could not activate this kiosk. Check the connection and try again.'))
+      setBusy(false)
+    }
+  }
+
+  const field = 'w-full px-4 py-3 rounded-lg bg-gray-800 border border-gray-700 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-orange-500'
+  return (
+    <form onSubmit={activate} className="w-full max-w-sm space-y-4">
+      <div className="text-center">
+        <p className="text-xl font-semibold text-white">Activate this kiosk</p>
+        <p className="text-sm text-gray-400 mt-1">An HR user signs in once to let this device record attendance.</p>
+      </div>
+      <input className={field} aria-label="Device name" placeholder="Device name, e.g. Main lobby" value={device} onChange={e => setDevice(e.target.value)} required />
+      <input className={field} aria-label="HR username" placeholder="HR username" autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} required />
+      <input className={field} aria-label="Password" placeholder="Password" type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} required />
+      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+      <button type="submit" disabled={busy} className="w-full py-3 rounded-lg bg-orange-600 hover:bg-orange-700 font-semibold disabled:opacity-50">
+        {busy ? 'Activating…' : 'Activate'}
+      </button>
+    </form>
   )
 }

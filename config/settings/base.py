@@ -178,6 +178,8 @@ if os.environ.get('USE_REDIS_CACHE', 'true').lower() == 'true':
             'LOCATION': REDIS_URL,
             'OPTIONS': {
                 'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+                # Rate limits use the cache; a Redis outage must not block sign-ups or the kiosk.
+                'IGNORE_EXCEPTIONS': True,
             }
         }
     }
@@ -186,6 +188,13 @@ if os.environ.get('USE_REDIS_CACHE', 'true').lower() == 'true':
 else:
     CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
     SESSION_ENGINE = 'django.contrib.sessions.backends.db'
+
+AUTHENTICATION_BACKENDS = ['apps.accounts.lockout.LockoutBackend']
+LOGIN_MAX_FAILURES = int(os.environ.get('LOGIN_MAX_FAILURES', 10))
+LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', 15))
+
+# How long an activated attendance kiosk stays trusted before HR re-activates it.
+KIOSK_TOKEN_DAYS = int(os.environ.get('KIOSK_TOKEN_DAYS', 365))
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -225,6 +234,7 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    'DEFAULT_THROTTLE_RATES': {'register': '20/hour', 'kiosk': '120/min'},
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
@@ -235,6 +245,8 @@ SIMPLE_JWT = {
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'UPDATE_LAST_LOGIN': True,
+    # Changing or resetting a password ends that user's existing sessions.
+    'CHECK_REVOKE_TOKEN': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
@@ -244,6 +256,8 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'Human Resource Management System - Full Enterprise API',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    # The full endpoint list is for signed-in admins, not the public.
+    'SERVE_PERMISSIONS': ['apps.accounts.permissions.IsSystemAdmin'],
 }
 
 # Celery

@@ -8,6 +8,7 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRMaker, IsHRChecker, IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import OwnRecordsMixin
 from apps.workflow.engine import WorkflowEngine
 from apps.workflow.serializers import WorkflowRequestSerializer
 from .models import OnboardingTemplate, OnboardingCase, OnboardingTask, OnboardingDocument
@@ -178,11 +179,17 @@ class OnboardingCaseViewSet(AuditMixin, ModelViewSet):
         return Response(WorkflowRequestSerializer(wf_req).data)
 
 
-class OnboardingTaskViewSet(AuditMixin, ModelViewSet):
+class OnboardingTaskViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = None
+    owner_user_paths = ('onboarding_case__candidate_person__user',)
     queryset = OnboardingTask.objects.all().order_by('order')
     serializer_class = OnboardingTaskSerializer
-    permission_classes = [IsInternalUser]
     filterset_fields = ['status', 'onboarding_case', 'is_required']
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve', 'complete']:
+            return [IsInternalUser()]  # limited to the person's own tasks
+        return [IsHRStaff()]
 
     @action(detail=True, methods=['post'])
     def complete(self, request, pk=None):
@@ -209,11 +216,17 @@ class OnboardingTaskViewSet(AuditMixin, ModelViewSet):
         return Response(OnboardingTaskSerializer(task).data)
 
 
-class OnboardingDocumentViewSet(AuditMixin, ModelViewSet):
+class OnboardingDocumentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = None
+    owner_user_paths = ('uploaded_by', 'onboarding_case__candidate_person__user')
     queryset = OnboardingDocument.objects.all().order_by('-uploaded_at')
     serializer_class = OnboardingDocumentSerializer
-    permission_classes = [IsInternalUser]
     filterset_fields = ['document_type', 'is_verified', 'onboarding_case']
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [IsInternalUser()]  # limited to the person's own documents
+        return [IsHRStaff()]
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def verify(self, request, pk=None):

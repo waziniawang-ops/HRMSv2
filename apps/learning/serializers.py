@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
 from .models import (
     Course, LearningPath, LearningPathCourse, AssignmentRule, LearningAssignment,
     CourseSession, Enrollment, Assessment, CourseCompletion, Certificate,
@@ -98,13 +99,19 @@ class CourseSessionSerializer(serializers.ModelSerializer):
         return obj.enrollments.filter(status=Enrollment.STATUS_ENROLLED).count()
 
 
-class EnrollmentSerializer(serializers.ModelSerializer):
+LD_ROLES = (*HR_ROLES, 'LD_OFFICER', 'LD_CHECKER')
+
+
+class EnrollmentSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('ENROLLED', 'CANCELLED')}
+    controlled_exempt_roles = LD_ROLES
+
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
 
     class Meta:
         model = Enrollment
         fields = ['id', 'employee', 'employee_name', 'course_session', 'status', 'enrolled_at', 'attended_at']
-        read_only_fields = ['id', 'enrolled_at']
+        read_only_fields = ['attended_at', 'id', 'enrolled_at']
 
 
 class AssessmentSerializer(serializers.ModelSerializer):
@@ -151,7 +158,7 @@ class TrainingRequestSerializer(serializers.ModelSerializer):
             'reason', 'estimated_cost', 'requested_dates', 'status',
             'reviewed_by', 'review_notes', 'reviewed_at', 'created_at',
         ]
-        read_only_fields = ['id', 'status', 'reviewed_by', 'reviewed_at', 'created_at']
+        read_only_fields = ['review_notes', 'id', 'status', 'reviewed_by', 'reviewed_at', 'created_at']
 
 
 class SkillGapSerializer(serializers.ModelSerializer):

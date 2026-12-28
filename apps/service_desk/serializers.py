@@ -1,5 +1,14 @@
 from rest_framework import serializers
+from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
 from .models import TicketCategory, HRTicket, TicketComment, KnowledgeCategory, KnowledgeArticle, SatisfactionSurvey
+
+
+AGENT_ROLES = (*HR_ROLES, 'SERVICE_DESK_AGENT')
+
+
+def is_agent(serializer):
+    user = getattr(serializer.context.get('request'), 'user', None)
+    return bool(user and user.is_authenticated and user.has_role(*AGENT_ROLES))
 
 
 class TicketCategorySerializer(serializers.ModelSerializer):
@@ -30,14 +39,20 @@ class TicketCommentSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         validated_data['author'] = self.context['request'].user
+        if not is_agent(self):
+            validated_data['is_internal'] = False
         return super().create(validated_data)
 
 
-class HRTicketSerializer(serializers.ModelSerializer):
+class HRTicketSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('status', 'assigned_to', 'due_at', 'resolution_notes', 'satisfaction_score')
+    manual_transitions = {('OPEN', 'CANCELLED')}
+    controlled_exempt_roles = AGENT_ROLES
+
     category_name = serializers.CharField(source='category.name', read_only=True, default='')
     raised_by_display = serializers.SerializerMethodField()
     assigned_to_display = serializers.SerializerMethodField()
-    comments = TicketCommentSerializer(many=True, read_only=True)
+    comments = serializers.SerializerMethodField()
 
     class Meta:
         model = HRTicket
@@ -56,6 +71,10 @@ class HRTicketSerializer(serializers.ModelSerializer):
             'assigned_to_display', 'category_name', 'comments',
             'resolved_at', 'closed_at', 'created_at', 'updated_at',
         ]
+
+    def get_comments(self, obj) -> list:
+        rows = [c for c in obj.comments.all() if is_agent(self) or not c.is_internal]
+        return TicketCommentSerializer(rows, many=True, context=self.context).data
 
     def get_raised_by_display(self, obj):
         return obj.raised_by.get_full_name() or obj.raised_by.username

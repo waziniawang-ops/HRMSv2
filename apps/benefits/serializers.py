@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import BenefitPlan, EligibilityRule, BenefitEnrollment, BenefitDependent, BenefitClaimReference, BenefitCost
 
 
@@ -59,7 +60,7 @@ class BenefitEnrollmentSerializer(serializers.ModelSerializer):
             'workflow_request', 'approved_by', 'approved_by_display', 'approved_at',
             'dependents', 'created_at', 'updated_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['workflow_request', 'approved_by',
             'id', 'employee_name', 'employee_number', 'plan_name', 'plan_category',
             'approved_by_display', 'approved_at', 'dependents', 'created_at', 'updated_at',
         ]
@@ -70,7 +71,10 @@ class BenefitEnrollmentSerializer(serializers.ModelSerializer):
         return obj.approved_by.get_full_name() or obj.approved_by.username
 
 
-class BenefitClaimReferenceSerializer(serializers.ModelSerializer):
+class BenefitClaimReferenceSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('status', 'amount_approved')
+    manual_transitions = {('SUBMITTED', 'PROCESSING'), ('APPROVED', 'REIMBURSED')}
+
     employee_name = serializers.CharField(source='enrollment.employee.person.legal_name', read_only=True)
     plan_name = serializers.CharField(source='enrollment.plan.name', read_only=True)
     approved_by_display = serializers.SerializerMethodField()
@@ -83,7 +87,7 @@ class BenefitClaimReferenceSerializer(serializers.ModelSerializer):
             'status', 'description', 'document',
             'approved_by', 'approved_by_display', 'created_at', 'updated_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['approved_by',
             'id', 'employee_name', 'plan_name', 'approved_by_display', 'created_at', 'updated_at',
         ]
 

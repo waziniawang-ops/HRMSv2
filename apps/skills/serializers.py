@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import employee_belongs_to
 from .models import (
     SkillCategory, Skill, ProficiencyScale, JobSkillRequirement,
     EmployeeSkill, SkillEvidence, SkillGapAnalysis, SkillGap,
@@ -58,7 +59,7 @@ class SkillEvidenceSerializer(serializers.ModelSerializer):
             'description', 'document', 'url', 'verified', 'verified_by',
             'verified_by_display', 'created_at',
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['verified', 'verified_by', 'id', 'created_at']
 
     def get_verified_by_display(self, obj):
         if not obj.verified_by:
@@ -88,6 +89,16 @@ class EmployeeSkillSerializer(serializers.ModelSerializer):
             'last_updated', 'evidence_items',
         ]
         read_only_fields = ['id', 'last_updated', 'endorsed_by', 'endorsed_at']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Skills are a shared directory; the certificates behind them are not.
+        user = getattr(self.context.get('request'), 'user', None)
+        if not (user and user.is_authenticated and (
+            user.is_hr_staff or employee_belongs_to(instance.employee, user)
+        )):
+            data['evidence_items'] = []
+        return data
 
     def get_endorsed_by_display(self, obj):
         if not obj.endorsed_by:

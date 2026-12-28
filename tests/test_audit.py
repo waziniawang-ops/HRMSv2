@@ -14,8 +14,8 @@ class TestAuditLog:
         request.META['HTTP_USER_AGENT'] = 'TestAgent'
         request.correlation_id = 'test-correlation-id'
 
-        log = log_action(request, 'CREATE', 'TestModel', 'test-id-123')
-        assert log is not None
+        log_action(request, 'CREATE', 'TestModel', 'test-id-123')
+        log = AuditLog.objects.get(object_id='test-id-123')
         assert log.action == 'CREATE'
         assert log.object_type == 'TestModel'
         assert log.actor_user == hr_maker

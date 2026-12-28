@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext'
 import { Briefcase } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
+import { apiError } from '@/lib/apiError'
 import { ORG_NAME, PLATFORM_NAME, APP_NAME, CURRENT_YEAR, SHOW_DEMO_CREDENTIALS } from '@/lib/branding'
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -41,8 +42,8 @@ export default function Login() {
       await login(username, password)
       navigate('/')
       toast.success('Welcome back!')
-    } catch {
-      toast.error('Invalid credentials. Please try again.')
+    } catch (err) {
+      toast.error(apiError(err, 'Invalid credentials. Please try again.'))
     } finally {
       setLoading(false)
     }

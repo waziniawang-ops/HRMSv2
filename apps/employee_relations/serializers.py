@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import ERCaseCategory, ERCase, CaseParty, CaseEvidence, CaseHearing, CaseOutcome, ERAppeal
 
 
@@ -72,7 +73,10 @@ class CaseOutcomeSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class ERAppealSerializer(serializers.ModelSerializer):
+class ERAppealSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('SUBMITTED', 'UNDER_REVIEW'), ('SUBMITTED', 'WITHDRAWN'),
+                          ('UNDER_REVIEW', 'WITHDRAWN'), ('UNDER_REVIEW', 'PARTIALLY_UPHELD')}
+
     appellant_name = serializers.CharField(source='appellant.person.legal_name', read_only=True, default='')
     appellant_number = serializers.CharField(source='appellant.employee_number', read_only=True, default='')
     reviewed_by_display = serializers.SerializerMethodField()
@@ -86,7 +90,7 @@ class ERAppealSerializer(serializers.ModelSerializer):
             'reviewed_by', 'reviewed_by_display', 'review_notes',
             'workflow_request', 'created_at', 'updated_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['reviewed_by',
             'id', 'appellant_name', 'appellant_number', 'reviewed_by_display',
             'case_number', 'workflow_request', 'created_at', 'updated_at',
         ]
