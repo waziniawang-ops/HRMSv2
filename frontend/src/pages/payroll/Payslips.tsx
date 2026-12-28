@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { Card } from '@/components/ui/Card'
 import { Table, Thead, Tbody, Th, Td, Tr } from '@/components/ui/Table'
-import { Select } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -20,16 +19,11 @@ type Payslip = PayslipSummary & {
 export default function Payslips() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
-  const [runFilter, setRunFilter] = useState('')
   const [viewing, setViewing] = useState<PayslipSummary | null>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['payslips', page, runFilter],
-    queryFn: () => {
-      const params = new URLSearchParams({ page: String(page) })
-      if (runFilter) params.set('payroll_run', runFilter)
-      return api.get(`/payroll/payslips/?${params}`).then(r => r.data)
-    },
+    queryKey: ['payslips', page],
+    queryFn: () => api.get(`/payroll/payslips/?page=${page}`).then(r => r.data),
   })
 
   const filtered = search

@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Send, Pencil, Trash2, Plus } from 'lucide-react'
+import { Send, Pencil, Trash2 } from 'lucide-react'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Table, Thead, Tbody, Th, Td, Tr } from '@/components/ui/Table'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { Input, Select, Textarea } from '@/components/ui/Input'
+import { Input, Select } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -27,8 +27,6 @@ interface Application {
   applied_at: string | null
 }
 
-interface Posting { id: string; title: string }
-interface Applicant { id: string; full_name: string; email: string }
 interface ApiList<T> { count: number; results: T[] }
 
 const PAGE_SIZE = 20
@@ -58,16 +56,6 @@ export default function Applications() {
   const { data, isLoading } = useQuery<ApiList<Application>>({
     queryKey: ['applications', params],
     queryFn: () => api.get('/recruitment/applications/', { params }).then(r => r.data),
-  })
-
-  const { data: postings } = useQuery<ApiList<Posting>>({
-    queryKey: ['postings-all'],
-    queryFn: () => api.get('/recruitment/postings/', { params: { page_size: 500 } }).then(r => r.data),
-  })
-
-  const { data: applicants } = useQuery<ApiList<Applicant>>({
-    queryKey: ['applicants-all'],
-    queryFn: () => api.get('/recruitment/applicants/', { params: { page_size: 500 } }).then(r => r.data),
   })
 
   const update = useMutation({

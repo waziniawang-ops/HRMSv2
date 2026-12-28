@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as faceapi from 'face-api.js'
 import axios, { isAxiosError } from 'axios'
 import { CheckCircle, LogIn, LogOut, AlertCircle, Camera, RefreshCw, Clock } from 'lucide-react'
@@ -45,13 +45,6 @@ export default function Kiosk() {
     const t = setInterval(() => setClock(new Date()), 1000)
     return () => clearInterval(t)
   }, [])
-
-  const activated = kioskState !== 'not_activated'
-  useEffect(() => {
-    if (!activated) return
-    initKiosk()
-    return () => teardown()
-  }, [activated])
 
   async function initKiosk() {
     // Load models
@@ -130,7 +123,7 @@ export default function Kiosk() {
     }, 250)
   }
 
-  const triggerVerify = useCallback(async (video: HTMLVideoElement) => {
+  async function triggerVerify(video: HTMLVideoElement) {
     if (verifyingRef.current) return
     verifyingRef.current = true
     lastFaceAtRef.current = 0
@@ -172,7 +165,17 @@ export default function Kiosk() {
         setKioskState('scanning')
       }
     }
-  }, [])
+  }
+
+  const activated = kioskState !== 'not_activated'
+  useEffect(() => {
+    if (!activated) return
+    // Its state changes only come after the face models have loaded.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    initKiosk()
+    return () => teardown()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- start once per activation
+  }, [activated])
 
   const timeStr = clock.toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
   const dateStr = clock.toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })

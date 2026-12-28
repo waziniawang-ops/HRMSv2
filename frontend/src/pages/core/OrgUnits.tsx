@@ -12,7 +12,6 @@ import { Input, Select } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { fmt } from '@/lib/utils'
 import api from '@/lib/api'
 
 interface OrgUnit {

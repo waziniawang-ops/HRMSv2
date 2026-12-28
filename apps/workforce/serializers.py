@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
+from .holidays import calendar_for
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -196,16 +197,57 @@ class HolidayCalendarEntrySerializer(serializers.ModelSerializer):
         model = HolidayCalendarEntry
         fields = ['id', 'calendar', 'calendar_name', 'date', 'name', 'holiday_type', 'is_paid']
         read_only_fields = ['id']
+        # Left out, the calendar is Brunei's for the holiday's year.
+        extra_kwargs = {'calendar': {'required': False}}
+        validators = []  # validate() covers calendar + date, with a clearer message
+
+    def validate(self, attrs):
+        date = attrs.get('date') or self.instance.date
+        calendar = attrs.get('calendar')
+        if calendar is None:
+            same_year = self.instance and self.instance.calendar.year == date.year
+            calendar = self.instance.calendar if same_year else calendar_for(date.year)
+        if calendar.year != date.year:
+            raise serializers.ValidationError({'date': f'{date:%d %b %Y} is not in the {calendar.year} calendar.'})
+        there = calendar.entries.filter(date=date).exclude(pk=self.instance and self.instance.pk).first()
+        if there:
+            raise serializers.ValidationError({'date': f'{date:%d %b %Y} is already a holiday: {there.name}.'})
+        attrs['calendar'] = calendar
+        return attrs
 
 
 class LeavePolicySerializer(serializers.ModelSerializer):
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
     grade_display = serializers.CharField(source='grade.grade_name', read_only=True, allow_null=True, default=None)
+    # How many current staff get their days from this policy today.
+    people = serializers.SerializerMethodField()
 
     class Meta:
         model = LeavePolicy
-        fields = ['id', 'leave_type', 'leave_type_name', 'grade', 'grade_display', 'employment_type', 'gender', 'days_entitled', 'accrual_method', 'max_carry_forward', 'requires_medical_cert', 'min_service_months', 'is_active', 'created_at']
+        fields = ['id', 'leave_type', 'leave_type_name', 'grade', 'grade_display', 'employment_type', 'gender', 'days_entitled', 'accrual_method', 'max_carry_forward', 'requires_medical_cert', 'min_service_months', 'is_active', 'people', 'created_at']
         read_only_fields = ['id', 'created_at']
+        extra_kwargs = {
+            'days_entitled': {'min_value': 0, 'max_value': 366},
+            'max_carry_forward': {'min_value': 0, 'max_value': 366},
+        }
+
+    def get_people(self, policy):
+        return self.context.get('people', {}).get(policy.pk, 0)
+
+    def validate(self, attrs):
+        def value(name, default=None):
+            return attrs.get(name, getattr(self.instance, name, default))
+
+        # Two active policies for exactly the same people would leave the days to chance.
+        same = LeavePolicy.objects.filter(
+            is_active=True, leave_type=value('leave_type'), grade=value('grade'),
+            employment_type=value('employment_type', ''), gender=value('gender', ''),
+            min_service_months=value('min_service_months', 0),
+        ).exclude(pk=self.instance and self.instance.pk)
+        if value('is_active', True) and same.exists():
+            raise serializers.ValidationError(
+                {'detail': 'There is already an active policy for this leave type and these staff. Edit that one instead.'})
+        return attrs
 
 
 class LeaveDocumentSerializer(serializers.ModelSerializer):

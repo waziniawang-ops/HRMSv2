@@ -5,7 +5,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Table, Thead, Tbody, Th, Td, Tr } from '@/components/ui/Table'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { Input, Select } from '@/components/ui/Input'
+import { Input } from '@/components/ui/Input'
 import { DatePicker } from '@/components/ui/DatePicker'
 import { Modal } from '@/components/ui/Modal'
 import { PageSpinner } from '@/components/ui/Spinner'
@@ -184,6 +184,8 @@ function RuleModal({
 
   useEffect(() => {
     if (!open) return
+    // Fill the form each time the window opens.
+    /* eslint-disable react-hooks/set-state-in-effect */
     if (editing) {
       setForm({
         workflow_code: editing.workflow_code,
@@ -204,6 +206,7 @@ function RuleModal({
     } else {
       setForm({ ...BLANK_FORM, effective_from: new Date().toISOString().slice(0, 10) })
     }
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [open, editing])
 
   function set<K extends keyof FormData>(key: K, val: FormData[K]) {

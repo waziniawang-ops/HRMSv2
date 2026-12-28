@@ -16,7 +16,8 @@ from apps.core_hr.leavers import deactivate_login
 from apps.core_hr.models import Employee
 from apps.workflow.actions import approve_record, reject_record, submit_record
 from apps.workflow.engine import WorkflowEngine
-from .balances import LEFT_COMPANY, check_request, open_balances, recalculate
+from .balances import LEFT_COMPANY, check_request, open_balances, people_per_policy, recalculate
+from .holidays import local_holidays
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -482,8 +483,21 @@ class HolidayCalendarViewSet(AuditMixin, ModelViewSet):
 class HolidayCalendarEntryViewSet(AuditMixin, ModelViewSet):
     queryset = HolidayCalendarEntry.objects.select_related('calendar').order_by('date')
     serializer_class = HolidayCalendarEntrySerializer
-    permission_classes = [IsHRStaff]
-    filterset_fields = ['calendar', 'holiday_type', 'is_paid']
+    filterset_fields = {
+        'calendar': ['exact'], 'calendar__year': ['exact'], 'holiday_type': ['exact'], 'is_paid': ['exact'],
+    }
+
+    def get_permissions(self):
+        return [IsInternalUser()] if self.action in ['list', 'retrieve'] else [IsHRStaff()]
+
+    def get_queryset(self):
+        # Other countries' calendars stay reachable for HR by asking for one by id.
+        if self.action == 'list' and not (
+                self.request.user.is_hr_staff and self.request.query_params.get('calendar')):
+            return local_holidays().select_related('calendar').order_by('date')
+        if not self.request.user.is_hr_staff:
+            return local_holidays().select_related('calendar')
+        return super().get_queryset()
 
 
 class LeavePolicyViewSet(AuditMixin, ModelViewSet):
@@ -491,6 +505,10 @@ class LeavePolicyViewSet(AuditMixin, ModelViewSet):
     serializer_class = LeavePolicySerializer
     permission_classes = [IsHRStaff]
     filterset_fields = ['leave_type', 'grade', 'employment_type', 'is_active']
+    ordering_fields = ['leave_type__name', 'min_service_months', 'days_entitled']
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), 'people': people_per_policy()}
 
 
 class LeaveDocumentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):

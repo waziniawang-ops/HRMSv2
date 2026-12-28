@@ -4,7 +4,7 @@ import {
   UserCheck, Calendar, BarChart3, GitBranch, TrendingUp,
   BookOpen, Bell, Shield, ChevronDown, ChevronRight, ScanFace, Settings2,
   DollarSign, Gift, Inbox, HeadphonesIcon, Scale, FileText, LogOut,
-  Heart, AlertTriangle, Receipt, Zap, Award
+  AlertTriangle, Receipt, Zap, Award
 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -90,8 +90,10 @@ const ALL_NAV_ITEMS: NavItem[] = [
     label: 'Workforce', icon: Calendar, roles: WORKFORCE, module: 'workforce',
     children: [
       { label: 'Leave Types', path: '/workforce/leave-types', roles: ALL_HR },
+      { label: 'Leave Policies', path: '/workforce/leave-policies', roles: ALL_HR },
       { label: 'Leave Balances', path: '/workforce/leave-balances', roles: ALL_HR },
       { label: 'Leave Requests', path: '/workforce/leave-requests' },
+      { label: 'Public Holidays', path: '/workforce/holidays' },
       { label: 'Attendance', path: '/workforce/attendance' },
       { label: 'Overtime', path: '/workforce/overtime' },
       { label: 'Transfers', path: '/workforce/transfers', roles: [...ALL_HR, 'MANAGER'] },

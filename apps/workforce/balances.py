@@ -4,7 +4,7 @@ A balance's used and pending days are always worked out from the leave requests
 themselves, whichever screen changed them, so the two can't drift apart. Leave counts
 towards the year it starts in.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 from django.db import transaction
@@ -13,6 +13,8 @@ from django.db.models.signals import post_delete, post_init, post_save
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework.exceptions import ValidationError
+
+from apps.core_hr.models import Employee
 
 from .models import LeaveBalance, LeavePolicy, LeaveRequest, LeaveType
 
@@ -28,12 +30,10 @@ def _service_months(employee, on):
     return (on.year - start.year) * 12 + on.month - start.month - (on.day < start.day)
 
 
-def entitlement(employee, leave_type, policies, on):
-    """(days a year, most days that carry over) for this employee.
+def _pick_policy(employee, policies, on):
+    """(the policy that applies to this employee or None, whether any is about them)
 
     The most specific matching policy wins, then the one needing the longest service.
-    Someone a policy leaves out by gender or length of service gets nothing; if no
-    policy is about them at all, the leave type's own figures apply.
     """
     gender = (employee.person.gender or '').upper()[:1]
     months = _service_months(employee, on)
@@ -45,10 +45,40 @@ def entitlement(employee, leave_type, policies, on):
         p for p in about
         if (not p.gender or p.gender[:1] == gender) and p.min_service_months <= months
     ]
+    best = max(matching, default=None, key=lambda p: (
+        bool(p.grade_id) + bool(p.employment_type) + bool(p.gender), p.min_service_months))
+    return best, bool(about)
+
+
+def _active_policies():
+    policies = defaultdict(list)
+    for policy in LeavePolicy.objects.filter(is_active=True):
+        policies[policy.leave_type_id].append(policy)
+    return policies
+
+
+def people_per_policy():
+    """{policy id: how many current staff it applies to today}"""
+    today = timezone.localdate()
+    counts = Counter()
+    staff = list(Employee.objects.exclude(employment_status__in=LEFT_COMPANY).select_related('person'))
+    for policies in _active_policies().values():
+        for employee in staff:
+            best, _ = _pick_policy(employee, policies, today)
+            if best:
+                counts[best.pk] += 1
+    return counts
+
+
+def entitlement(employee, leave_type, policies, on):
+    """(days a year, most days that carry over) for this employee.
+
+    Someone a policy leaves out by gender or length of service gets nothing; if no
+    policy is about them at all, the leave type's own figures apply.
+    """
+    best, about = _pick_policy(employee, policies, on)
     type_carry = leave_type.max_carry_days if leave_type.carry_forward else ZERO
-    if matching:
-        best = max(matching, key=lambda p: (
-            bool(p.grade_id) + bool(p.employment_type) + bool(p.gender), p.min_service_months))
+    if best:
         return best.days_entitled, best.max_carry_forward or type_carry
     if about:
         return ZERO, ZERO
@@ -64,9 +94,7 @@ def open_balances(year, employees, add_carried=False):
     """
     today = timezone.localdate()
     on = max(today, today.replace(year=year, month=1, day=1))
-    policies = defaultdict(list)
-    for policy in LeavePolicy.objects.filter(is_active=True):
-        policies[policy.leave_type_id].append(policy)
+    policies = _active_policies()
     # A type with no yearly days and no policy has no limit, so there is nothing to track.
     types = [t for t in LeaveType.objects.filter(is_active=True) if t.days_per_year > 0 or policies[t.pk]]
     employees = list(employees)
