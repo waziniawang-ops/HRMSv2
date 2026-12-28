@@ -38,6 +38,7 @@ urlpatterns = [
     path('api/v1/compensation/', include('apps.compensation.urls')),
     path('api/v1/benefits/', include('apps.benefits.urls')),
     path('api/v1/ess/', include('apps.ess.urls')),
+    path('api/v1/help/', include('apps.help.urls')),
     path('api/v1/service-desk/', include('apps.service_desk.urls')),
     path('api/v1/er/', include('apps.employee_relations.urls')),
     path('api/v1/documents/', include('apps.documents.urls')),

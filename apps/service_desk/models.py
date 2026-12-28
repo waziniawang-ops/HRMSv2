@@ -2,6 +2,8 @@ import uuid
 from django.conf import settings
 from django.db import models
 
+from apps.core_hr.models import Employee
+
 
 class TicketCategory(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -142,7 +144,36 @@ class KnowledgeCategory(models.Model):
         return self.name
 
 
+class ArticleQuerySet(models.QuerySet):
+    def readable_by(self, user):
+        """Published articles meant for this person."""
+        return self.filter(status=KnowledgeArticle.STATUS_PUBLISHED, audience__in=audiences_of(user))
+
+
+def audiences_of(user):
+    if user.is_hr_staff:
+        return [code for code, _ in KnowledgeArticle.AUDIENCE_CHOICES]
+    audiences = [KnowledgeArticle.AUDIENCE_ALL]
+    if user.has_role('MANAGER', 'HIRING_MANAGER') or Employee.objects.filter(manager__person__user=user).exists():
+        audiences.append(KnowledgeArticle.AUDIENCE_MANAGER)
+    if user.has_role('PAYROLL_OFFICER'):
+        audiences.append(KnowledgeArticle.AUDIENCE_PAYROLL)
+    return audiences
+
+
 class KnowledgeArticle(models.Model):
+    AUDIENCE_ALL = 'ALL'
+    AUDIENCE_MANAGER = 'MANAGER'
+    AUDIENCE_HR = 'HR'
+    AUDIENCE_PAYROLL = 'PAYROLL'
+
+    AUDIENCE_CHOICES = [
+        (AUDIENCE_ALL, 'Everyone'),
+        (AUDIENCE_MANAGER, 'Managers and HR'),
+        (AUDIENCE_HR, 'HR only'),
+        (AUDIENCE_PAYROLL, 'Payroll and HR'),
+    ]
+
     STATUS_DRAFT = 'DRAFT'
     STATUS_PUBLISHED = 'PUBLISHED'
     STATUS_ARCHIVED = 'ARCHIVED'
@@ -163,8 +194,12 @@ class KnowledgeArticle(models.Model):
     tags = models.JSONField(default=list, blank=True)
     helpful_count = models.IntegerField(default=0)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    audience = models.CharField(max_length=20, choices=AUDIENCE_CHOICES, default=AUDIENCE_ALL)
+    # The part of the app it explains; hidden where the plan doesn't include that part.
+    module = models.CharField(max_length=50, blank=True)
+    # Empty for the guides that come with the app.
     author = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='knowledge_articles'
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='knowledge_articles'
     )
     views_count = models.IntegerField(default=0)
     is_featured = models.BooleanField(default=False)
@@ -175,6 +210,8 @@ class KnowledgeArticle(models.Model):
     class Meta:
         db_table = 'sdesk_knowledge_article'
         ordering = ['-published_at']
+
+    objects = ArticleQuerySet.as_manager()
 
     def __str__(self):
         return self.title

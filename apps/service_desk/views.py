@@ -145,7 +145,7 @@ class KnowledgeCategoryViewSet(AuditMixin, ModelViewSet):
 class KnowledgeArticleViewSet(AuditMixin, ModelViewSet):
     queryset = KnowledgeArticle.objects.select_related('category', 'author').order_by('-published_at')
     serializer_class = KnowledgeArticleSerializer
-    filterset_fields = ['status', 'category', 'is_featured', 'author']
+    filterset_fields = ['status', 'audience', 'category', 'is_featured', 'author']
     search_fields = ['title', 'content']
 
     def get_permissions(self):
@@ -155,7 +155,7 @@ class KnowledgeArticleViewSet(AuditMixin, ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        return qs if self.request.user.is_hr_staff else qs.filter(status=KnowledgeArticle.STATUS_PUBLISHED)
+        return qs if self.request.user.is_hr_staff else qs.readable_by(self.request.user)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def publish(self, request, pk=None):

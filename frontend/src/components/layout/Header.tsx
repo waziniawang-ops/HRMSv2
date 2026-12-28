@@ -1,4 +1,4 @@
-import { Bell, LogOut, Menu, PanelLeftClose, PanelLeftOpen, User } from 'lucide-react'
+import { Bell, CircleHelp, LogOut, Menu, PanelLeftClose, PanelLeftOpen, User } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
@@ -57,6 +57,14 @@ export function Header({ title, collapsed, onToggleCollapsed, onOpenDrawer }: He
       </div>
 
       <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+        <button
+          aria-label="Help"
+          title="Help"
+          className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
+          onClick={() => navigate('/help')}
+        >
+          <CircleHelp size={18} />
+        </button>
         <button
           aria-label="Notifications"
           className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"

@@ -113,6 +113,8 @@ import ProfileChanges from '@/pages/ess/ProfileChanges'
 
 // Service Desk
 import HRTickets from '@/pages/service_desk/Tickets'
+import Help from '@/pages/help/Help'
+import HelpGuide from '@/pages/help/HelpGuide'
 import KnowledgeBase from '@/pages/service_desk/KnowledgeBase'
 
 // Employee Relations
@@ -266,6 +268,8 @@ export default function App() {
                   <Route path="/benefits/enrollments" element={<BenefitEnrollments />} />
 
                   <Route path="/my/payslips" element={<MyPayslips />} />
+                  <Route path="/help" element={<Help />} />
+                  <Route path="/help/:slug" element={<HelpGuide />} />
                   <Route path="/my/policies" element={<MyPolicies />} />
 
                   <Route path="/ess/requests" element={<ESSRequests />} />
