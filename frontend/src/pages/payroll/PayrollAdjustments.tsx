@@ -19,7 +19,7 @@ import { fmt } from '@/lib/utils'
 import api from '@/lib/api'
 
 interface Adjustment { id: string; employee: string; employee_name: string; element_display: string; amount: string; reason: string; status: string }
-interface Run { id: string; calendar_display: string; period_start: string; period_end: string; status: string }
+interface Run { id: string; prepared_by: { id: string }[]; calendar_display: string; period_start: string; period_end: string; status: string }
 
 const OPEN = ['DRAFT', 'PROCESSING']
 const emptyForm = { employee: '', element: '', amount: '', reason: '' }
@@ -55,10 +55,12 @@ export default function PayrollAdjustments() {
 
   const create = useMutation({
     mutationFn: () => api.post('/payroll/payroll-adjustments/', { ...form, payroll_run: run?.id }),
-    onSuccess: () => { toast.success('Adjustment added — it needs approval'); qc.invalidateQueries({ queryKey: ['payroll-adjustments'] }); setOpen(false) },
+    onSuccess: () => { toast.success('Adjustment added — it needs approval'); qc.invalidateQueries({ queryKey: ['payroll-adjustments'] }); qc.invalidateQueries({ queryKey: ['payroll-runs'] }); setOpen(false) },
     onError: err => toast.error(apiError(err, 'Failed to add the adjustment')),
   })
 
+  // Whoever prepared the run can't approve anything in it.
+  const preparedIt = !!run?.prepared_by.some(p => p.id === user?.id)
   const isOpen = !!run && OPEN.includes(run.status)
   return (
     <AppLayout title="Payroll Adjustments">
@@ -69,6 +71,11 @@ export default function PayrollAdjustments() {
           </Select>
           <Button disabled={!isOpen} onClick={() => { setForm(emptyForm); setOpen(true) }}><Plus size={16} /> New Adjustment</Button>
         </div>
+        {canDecide && isOpen && (
+          <p className="text-sm text-gray-500">
+            {preparedIt ? 'You helped prepare this run, so someone else has to approve its adjustments.' : "If you add an adjustment, you can't approve this run or its adjustments."}
+          </p>
+        )}
         <Card>
           {isLoading ? <PageSpinner /> : !data?.results?.length ? (
             <EmptyState icon={SlidersHorizontal} title="No adjustments for this run" description="Add one-off amounts here, such as a bonus, back pay or a loan repayment." />
@@ -85,7 +92,7 @@ export default function PayrollAdjustments() {
                       <Td className="max-w-xs truncate text-gray-500">{a.reason}</Td>
                       <Td><Badge status={a.status} /></Td>
                       <Td><div className="flex gap-1 justify-end">
-                        {canDecide && isOpen && a.status === 'PENDING' && a.employee !== user?.employee_id && (
+                        {canDecide && isOpen && a.status === 'PENDING' && a.employee !== user?.employee_id && !preparedIt && (
                           <WorkflowActions baseUrl="/payroll/payroll-adjustments/" id={a.id} queryKey="payroll-adjustments" actions={[
                             { label: 'Approve', action: 'approve', tone: 'good' },
                             { label: 'Reject', action: 'reject', tone: 'bad', confirm: 'Reject this adjustment?' },

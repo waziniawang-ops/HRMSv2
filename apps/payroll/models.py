@@ -149,6 +149,10 @@ class PayrollRun(models.Model):
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name='payroll_runs_processed'
     )
+    # Everyone who has calculated, changed or locked it. None of them may approve it.
+    prepared_by = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name='payroll_runs_prepared'
+    )
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name='payroll_runs_approved'

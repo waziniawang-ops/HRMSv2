@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
+import { useHasRole } from '@/context/AuthContext'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { Card } from '@/components/ui/Card'
 import { Table, Thead, Tbody, Th, Td, Tr } from '@/components/ui/Table'
@@ -28,6 +29,7 @@ const SOURCES = { MANUAL: 'By hand', CALCULATED: 'Calculated', ADJUSTMENT: 'Adju
 const emptyForm = { employee: '', element: '', amount: '', taxable_amount: '', is_deduction: false }
 
 export default function PayslipLines() {
+  const mayApprove = useHasRole('HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
   const qc = useQueryClient()
   const [runId, setRunId] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -118,6 +120,7 @@ export default function PayslipLines() {
   return (
     <AppLayout title="Payslip Lines">
       <div className="space-y-4">
+        {isOpen && mayApprove && <p className="text-sm text-gray-500">If you add, change or remove a line, you can&apos;t approve this run.</p>}
         <Card>
           <div className="p-4 flex flex-wrap items-center gap-3 justify-between">
             <Select value={effectiveRunId} onChange={e => setRunId(e.target.value)} className="w-80">

@@ -506,6 +506,7 @@ run_may,_ = gc(PayrollRun, {'calendar': cal_monthly, 'period_start': period_star
     employee_count=4, processed_by=admin_u, approved_by=finance_u,
     approved_at=timezone.now()-timedelta(days=22),
     locked_at=timezone.now()-timedelta(days=22), created_by=admin_u)
+run_may.prepared_by.add(admin_u)
 
 # Salary data: (employee, basic, housing, transport) matching their grades
 emp_salaries = [

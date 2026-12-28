@@ -13,7 +13,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { Plus, Search, DollarSign } from 'lucide-react'
 import { fmt } from '@/lib/utils'
 import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
-import { useHasRole } from '@/context/AuthContext'
+import { useAuth, useHasRole } from '@/context/AuthContext'
 import { apiError } from '@/lib/apiError'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
@@ -24,6 +24,7 @@ type PayrollRun = {
   pay_date: string | null; total_gross: string | null
   total_deductions: string | null; total_net: string | null
   employee_count: number
+  prepared_by: { id: string; name: string }[]
   calculation_notes: { problems?: string[]; warnings?: string[]; stale?: boolean }
 }
 
@@ -36,6 +37,7 @@ export default function PayrollRuns() {
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const { user } = useAuth()
   const canPrepare = useHasRole('PAYROLL_OFFICER', 'HR_MAKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
   const canApprove = useHasRole('HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
   const [notesFor, setNotesFor] = useState<string | null>(null)
@@ -74,13 +76,22 @@ export default function PayrollRuns() {
     onError: err => toast.error(apiError(err, 'Could not calculate this run')),
   })
 
+  // Whoever prepared a run can't approve it; the server enforces this too.
+  const preparedIt = (r: PayrollRun) => r.prepared_by.some(p => p.id === user?.id)
+  const preparers = (r: PayrollRun) => r.prepared_by.map(p => p.name).join(', ')
+  function handleCalculate(r: PayrollRun) {
+    // Easy to miss in a small team, where it could leave nobody able to approve.
+    if (canApprove && !preparedIt(r) && !window.confirm("If you calculate this run, you can't approve it: someone else will have to. Continue?")) return
+    calculate.mutate(r.id)
+  }
+
   function actionsFor(r: PayrollRun): WorkflowAction[] {
     const period = `${fmt(r.period_start)} to ${fmt(r.period_end)}`
     if (['DRAFT', 'PROCESSING'].includes(r.status)) return canPrepare && r.employee_count
-      ? [{ label: 'Lock', action: 'lock_run', confirm: `Lock ${period} for approval? Its figures can't be changed while locked.` }] : []
+      ? [{ label: 'Lock', action: 'lock_run', confirm: `Lock ${period} for approval? Its figures can't be changed while locked.${canApprove && !preparedIt(r) ? ' Someone else will have to approve it.' : ''}` }] : []
     if (r.status === 'LOCKED') return [
       { label: 'Unlock', action: 'unlock' },
-      ...(canApprove ? [{ label: 'Approve', action: 'approve', tone: 'good' as const, confirm: `Approve ${period}: ${r.employee_count} people, net ${Number(r.total_net).toLocaleString()}? Staff will see their payslips.` }] : []),
+      ...(canApprove && !preparedIt(r) ? [{ label: 'Approve', action: 'approve', tone: 'good' as const, confirm: `Approve ${period}: ${r.employee_count} people, net ${Number(r.total_net).toLocaleString()}? Prepared by ${preparers(r) || 'unknown'}. Staff will see their payslips.` }] : []),
     ]
     if (r.status === 'APPROVED' && canApprove) return [{ label: 'Mark Paid', action: 'mark_paid', tone: 'good', confirm: `Mark ${period} as paid?` }]
     return []
@@ -126,7 +137,14 @@ export default function PayrollRuns() {
                       <Td>{r.total_gross ? Number(r.total_gross).toLocaleString() : '—'}</Td>
                       <Td>{r.total_deductions ? Number(r.total_deductions).toLocaleString() : '—'}</Td>
                       <Td className="font-semibold">{r.total_net ? Number(r.total_net).toLocaleString() : '—'}</Td>
-                      <Td><Badge status={r.status} /></Td>
+                      <Td>
+                        <Badge status={r.status} />
+                        {r.status === 'LOCKED' && !!r.prepared_by.length && (
+                          <span className="block mt-1 text-xs text-gray-500">
+                            {canApprove && preparedIt(r) ? 'You prepared this, so someone else has to approve it' : `Prepared by ${preparers(r)}`}
+                          </span>
+                        )}
+                      </Td>
                       <Td>
                         <div className="flex items-center gap-1 justify-end">
                           {!!(r.calculation_notes.problems?.length || r.calculation_notes.warnings?.length) && (
@@ -135,7 +153,7 @@ export default function PayrollRuns() {
                             </button>
                           )}
                           {canPrepare && ['DRAFT', 'PROCESSING'].includes(r.status) && (
-                            <button disabled={calculate.isPending} onClick={() => calculate.mutate(r.id)} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200 disabled:opacity-50">
+                            <button disabled={calculate.isPending} onClick={() => handleCalculate(r)} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200 disabled:opacity-50">
                               {r.status === 'DRAFT' ? 'Calculate' : 'Calculate again'}
                             </button>
                           )}

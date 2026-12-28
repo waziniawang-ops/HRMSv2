@@ -56,13 +56,14 @@ class PayrollRunSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     calendar_display = serializers.CharField(source='calendar.name', read_only=True)
     created_by_display = serializers.SerializerMethodField()
     approved_by_display = serializers.SerializerMethodField()
+    prepared_by = serializers.SerializerMethodField()
 
     class Meta:
         model = PayrollRun
         fields = [
             'id', 'calendar', 'calendar_display', 'period_start', 'period_end',
             'status', 'pay_date', 'total_gross', 'total_deductions', 'total_net',
-            'employee_count', 'calculation_notes', 'processed_by', 'approved_by', 'approved_by_display',
+            'employee_count', 'calculation_notes', 'processed_by', 'prepared_by', 'approved_by', 'approved_by_display',
             'approved_at', 'locked_at', 'workflow_request',
             'created_by', 'created_by_display', 'created_at', 'updated_at',
         ]
@@ -71,6 +72,9 @@ class PayrollRunSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
             'approved_at', 'locked_at', 'calendar_display', 'created_by_display',
             'approved_by_display', 'created_at', 'updated_at',
         ]
+
+    def get_prepared_by(self, obj):
+        return [{'id': str(u.pk), 'name': u.get_full_name() or u.username} for u in obj.prepared_by.all()]
 
     def get_created_by_display(self, obj):
         if not obj.created_by:
