@@ -1,7 +1,8 @@
 from rest_framework import serializers
-from apps.accounts.guards import ControlledFieldsMixin
+from apps.accounts.guards import ControlledFieldsMixin, employee_belongs_to
+from .bank_details import pending_change
 from .models import (
-    PayrollCalendar, PayrollElement, EmployeePayrollProfile,
+    PayrollCalendar, PayrollElement, EmployeePayrollProfile, BankDetailChange,
     PayrollRun, PayslipLine, Payslip, PayrollAdjustment, PayrollGLPosting,
     AccountingIntegration,
 )
@@ -34,7 +35,38 @@ class PayrollElementSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
+class BankDetailChangeSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='profile.employee.person.legal_name', read_only=True)
+    requested_by_name = serializers.SerializerMethodField()
+    decided_by_name = serializers.SerializerMethodField()
+    can_approve = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BankDetailChange
+        fields = [
+            'id', 'profile', 'employee_name', 'bank_name', 'bank_account_number', 'bank_code', 'previous',
+            'status', 'requested_by', 'requested_by_name', 'decided_by', 'decided_by_name', 'decided_at',
+            'comment', 'can_approve', 'created_at',
+        ]
+        read_only_fields = fields
+
+    def get_requested_by_name(self, obj):
+        return (obj.requested_by.get_full_name() or obj.requested_by.username) if obj.requested_by else ''
+
+    def get_decided_by_name(self, obj):
+        return (obj.decided_by.get_full_name() or obj.decided_by.username) if obj.decided_by else ''
+
+    def get_can_approve(self, obj):
+        user = getattr(self.context.get('request'), 'user', None)
+        return bool(
+            user and obj.status == BankDetailChange.STATUS_PENDING
+            and user.has_role('HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
+            and obj.requested_by_id != user.pk and not employee_belongs_to(obj.profile.employee, user))
+
+
 class EmployeePayrollProfileSerializer(serializers.ModelSerializer):
+    # New bank details that someone else still has to approve; the ones on the profile are in use.
+    pending_bank_change = serializers.SerializerMethodField()
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     calendar_display = serializers.CharField(source='calendar.name', read_only=True)
@@ -44,10 +76,24 @@ class EmployeePayrollProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'employee', 'employee_name', 'employee_number',
             'calendar', 'calendar_display',
-            'bank_name', 'bank_account_number', 'bank_code', 'pension_scheme',
+            'bank_name', 'bank_account_number', 'bank_code', 'pending_bank_change', 'pension_scheme',
             'is_active', 'workflow_request', 'created_at', 'updated_at',
         ]
         read_only_fields = ['workflow_request', 'id', 'employee_name', 'employee_number', 'calendar_display', 'created_at', 'updated_at']
+        extra_kwargs = {
+            'bank_name': {'required': True, 'allow_blank': False},
+            'bank_account_number': {'required': True, 'allow_blank': False},
+        }
+
+    def validate_employee(self, employee):
+        # Otherwise one person's approved bank account could be handed to another.
+        if self.instance is not None and employee != self.instance.employee:
+            raise serializers.ValidationError("A profile can't be moved to another employee.")
+        return employee
+
+    def get_pending_bank_change(self, obj):
+        change = pending_change(obj)
+        return BankDetailChangeSerializer(change, context=self.context).data if change else None
 
 
 class PayrollRunSerializer(ControlledFieldsMixin, serializers.ModelSerializer):

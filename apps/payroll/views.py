@@ -1,12 +1,12 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.viewsets import ModelViewSet
+from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
 from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
@@ -15,14 +15,15 @@ from apps.accounts.permissions import (
 )
 from apps.core_hr.models import Employee, SystemSetting
 
-from . import calculation
+from . import bank_details, calculation
 from .models import (
-    PayrollCalendar, PayrollElement, EmployeePayrollProfile,
+    PayrollCalendar, PayrollElement, EmployeePayrollProfile, BankDetailChange,
     PayrollRun, PayslipLine, Payslip, PayrollAdjustment, PayrollGLPosting,
     AccountingIntegration,
 )
 from .serializers import (
     PayrollCalendarSerializer, PayrollElementSerializer, EmployeePayrollProfileSerializer,
+    BankDetailChangeSerializer,
     PayrollRunSerializer, PayslipLineSerializer, PayslipSerializer,
     PayrollAdjustmentSerializer, PayrollGLPostingSerializer, AccountingIntegrationSerializer,
 )
@@ -178,10 +179,13 @@ class PayrollElementViewSet(AuditMixin, ModelViewSet):
 class EmployeePayrollProfileViewSet(AuditMixin, ModelViewSet):
     queryset = EmployeePayrollProfile.objects.select_related(
         'employee__person', 'calendar'
+    ).prefetch_related(
+        Prefetch('bank_changes', BankDetailChange.objects.filter(status=BankDetailChange.STATUS_PENDING)
+                 .select_related('requested_by', 'decided_by', 'profile__employee__person'))
     ).order_by('employee__employee_number')
     serializer_class = EmployeePayrollProfileSerializer
     permission_classes = [IsPayrollStaff]
-    filterset_fields = ['employee', 'calendar', 'is_active']
+    filterset_fields = ['employee', 'calendar', 'is_active', 'bank_changes__status']
     search_fields = ['employee__person__legal_name', 'employee__employee_number']
 
     @action(detail=False, methods=['get'])
@@ -193,8 +197,51 @@ class EmployeePayrollProfileViewSet(AuditMixin, ModelViewSet):
         return Response([
             {'id': e.pk, 'name': e.person.legal_name, 'employee_number': e.employee_number} for e in staff])
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        bank = self._take_bank_details(serializer)
+        profile = serializer.save(created_by=self.request.user)
+        bank_details.request_change(self.request, profile, bank)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        # Read again under the lock, or saving could undo a bank change approved meanwhile.
+        serializer.instance = EmployeePayrollProfile.objects.select_for_update().get(pk=serializer.instance.pk)
+        bank = self._take_bank_details(serializer)
+        profile = serializer.save()
+        bank_details.request_change(self.request, profile, bank)
+
+    @staticmethod
+    def _take_bank_details(serializer):
+        data = serializer.validated_data
+        return {name: data.pop(name) for name in bank_details.FIELDS if name in data}
+
+
+class BankDetailChangeViewSet(ReadOnlyModelViewSet):
+    """Requests are made by saving a payroll profile; here they are decided."""
+    queryset = BankDetailChange.objects.select_related('profile__employee__person', 'requested_by', 'decided_by')
+    serializer_class = BankDetailChangeSerializer
+    permission_classes = [IsPayrollStaff]
+    filterset_fields = ['status', 'profile']
+
+    @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
+    @transaction.atomic
+    def approve(self, request, pk=None):
+        return self._answer(bank_details.approve(request, self.get_object()))
+
+    @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
+    @transaction.atomic
+    def reject(self, request, pk=None):
+        comment = str(request.data.get('comment') or '').strip()
+        return self._answer(bank_details.reject(request, self.get_object(), comment))
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def cancel(self, request, pk=None):
+        return self._answer(bank_details.cancel(request, self.get_object()))
+
+    def _answer(self, change):
+        return Response(self.get_serializer(change).data)
 
 
 class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
