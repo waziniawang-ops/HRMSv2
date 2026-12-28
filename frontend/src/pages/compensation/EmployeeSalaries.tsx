@@ -16,6 +16,7 @@ type EmployeeSalary = {
   id: string; employee_number: string; full_name: string; employment_status: string
   position_display: string; org_unit_display: string; grade_display: string
   current_salary: string | null; salary_currency: string | null; salary_effective_date: string | null
+  next_salary: string | null; next_currency: string | null; next_effective_date: string | null
 }
 
 type OrgUnit = { id: string; name: string }
@@ -118,6 +119,11 @@ export default function EmployeeSalaries() {
                         {r.current_salary
                           ? `${r.salary_currency} ${Number(r.current_salary).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
                           : <span className="text-amber-600 text-xs">No active package</span>}
+                        {r.next_salary && r.next_effective_date && (
+                          <span className="block text-xs font-normal text-blue-700">
+                            {r.next_currency} {Number(r.next_salary).toLocaleString(undefined, { minimumFractionDigits: 2 })} from {fmt(r.next_effective_date)}
+                          </span>
+                        )}
                       </Td>
                       <Td>{r.salary_effective_date ? fmt(r.salary_effective_date) : <span className="text-gray-400">—</span>}</Td>
                       <Td><Badge status={r.employment_status} /></Td>

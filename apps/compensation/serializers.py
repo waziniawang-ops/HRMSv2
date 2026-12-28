@@ -62,6 +62,8 @@ class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializ
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     approved_by_display = serializers.SerializerMethodField()
+    # Where it stands today: DRAFT, SCHEDULED, ACTIVE or SUPERSEDED.
+    stage = serializers.SerializerMethodField()
     # Where its approval stands, or null if it was never sent.
     approval_status = serializers.CharField(source='workflow_request.status', read_only=True, default=None)
     approval_comment = serializers.SerializerMethodField()
@@ -70,7 +72,7 @@ class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializ
         model = EmployeePackage
         fields = [
             'id', 'employee', 'employee_name', 'employee_number',
-            'effective_date', 'valid_to', 'total_ctc', 'currency', 'status',
+            'effective_date', 'valid_to', 'total_ctc', 'currency', 'status', 'stage',
             'components', 'workflow_request', 'approval_status', 'approval_comment', 'approved_by', 'approved_by_display',
             'approved_at', 'created_by', 'created_at', 'updated_at',
         ]
@@ -88,6 +90,10 @@ class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializ
         if items and ('components' in data or 'total_ctc' in data):
             check_total(items, data.get('total_ctc', getattr(self.instance, 'total_ctc', None)))
         return data
+
+    def get_stage(self, obj):
+        # A package that has just been created didn't come from the view's query.
+        return getattr(obj, 'stage', obj.status)
 
     def get_approval_comment(self, obj):
         """Why it was sent back, while it is waiting to be corrected."""
@@ -111,6 +117,10 @@ class EmployeeSalarySerializer(serializers.ModelSerializer):
     current_salary = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True, allow_null=True)
     salary_currency = serializers.CharField(read_only=True, allow_null=True)
     salary_effective_date = serializers.DateField(read_only=True, allow_null=True)
+    # The next approved change, if there is one.
+    next_salary = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True, allow_null=True)
+    next_currency = serializers.CharField(read_only=True, allow_null=True)
+    next_effective_date = serializers.DateField(read_only=True, allow_null=True)
 
     class Meta:
         model = Employee
@@ -118,6 +128,7 @@ class EmployeeSalarySerializer(serializers.ModelSerializer):
             'id', 'employee_number', 'full_name', 'employment_status',
             'position_display', 'org_unit_display', 'grade_display',
             'current_salary', 'salary_currency', 'salary_effective_date',
+            'next_salary', 'next_currency', 'next_effective_date',
         ]
 
 

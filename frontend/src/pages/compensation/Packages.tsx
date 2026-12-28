@@ -17,7 +17,7 @@ import { apiError } from '@/lib/apiError'
 import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
 import toast from 'react-hot-toast'
 
-type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; approval_status: string | null; approval_comment: string; components: { component_id?: string; component_name: string; code?: string; amount: string }[] }
+type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; stage: string; approval_status: string | null; approval_comment: string; components: { component_id?: string; component_name: string; code?: string; amount: string }[] }
 interface Component { id: string; code: string; name: string; category: string }
 
 const emptyForm = { employee: '', effective_date: '', currency: 'BND' }
@@ -53,7 +53,7 @@ export default function Packages() {
     queryKey: ['comp-packages', page, statusFilter],
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page) })
-      if (statusFilter) params.set('status', statusFilter)
+      if (statusFilter) params.set('stage', statusFilter)
       return api.get(`/compensation/employee-packages/?${params}`).then(r => r.data)
     },
   })
@@ -123,9 +123,9 @@ export default function Packages() {
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input className="pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm w-64 focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Search employee..." value={search} onChange={e => setSearch(e.target.value)} />
             </div>
-            <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-36">
+            <Select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(1) }} className="w-36">
               <option value="">All Statuses</option>
-              {['DRAFT','ACTIVE','SUPERSEDED'].map(s => <option key={s} value={s}>{s}</option>)}
+              {['DRAFT','SCHEDULED','ACTIVE','SUPERSEDED'].map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
           </div>
           <Button onClick={openCreate}><Plus size={16} /> New Package</Button>
@@ -148,7 +148,7 @@ export default function Packages() {
                       </Td>
                       <Td>{r.currency}</Td>
                       <Td>
-                        <Badge status={r.status} />
+                        <Badge status={r.stage} />
                         {r.status === 'DRAFT' && inReview(r) && <span className="block mt-1 text-xs text-gray-400">with approver</span>}
                         {sentBack(r) && (
                           <span className="block mt-1 max-w-56 text-xs text-orange-600">
@@ -158,7 +158,7 @@ export default function Packages() {
                       </Td>
                       <Td>
                         <div className="flex gap-2 justify-end">
-                          {r.status === 'ACTIVE' && !r.components.length && (
+                          {['ACTIVE', 'SCHEDULED'].includes(r.stage) && !r.components.length && (
                             <button onClick={() => { setAmounts({}); setSplitting(r) }} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200 whitespace-nowrap">Add breakdown</button>
                           )}
                           {r.status === 'DRAFT' && !inReview(r) && (

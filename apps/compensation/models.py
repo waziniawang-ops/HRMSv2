@@ -66,6 +66,42 @@ class GradeBand(models.Model):
         return f"{self.grade} | {self.component}"
 
 
+class PackageQuerySet(models.QuerySet):
+    """Approval and pay dates are separate: a package approved today may start next year,
+    and the one it replaces is paid until then. These go by the dates."""
+
+    def approved(self):
+        return self.filter(status__in=(EmployeePackage.STATUS_ACTIVE, EmployeePackage.STATUS_SUPERSEDED))
+
+    def in_effect(self, day):
+        """What is paid on a day, best match first. The same rule as payroll's _package_on."""
+        return self.approved().filter(effective_date__lte=day).filter(
+            models.Q(valid_to__isnull=True)
+            | models.Q(status=EmployeePackage.STATUS_ACTIVE, valid_to__gte=day)
+            | models.Q(status=EmployeePackage.STATUS_SUPERSEDED, valid_to__gt=day)
+        ).order_by('-effective_date', 'status', '-approved_at')
+
+    def starting_after(self, day):
+        """Approved packages still to come, soonest first."""
+        return self.approved().filter(effective_date__gt=day).exclude(
+            status=EmployeePackage.STATUS_SUPERSEDED, valid_to__isnull=True,
+        ).exclude(  # replaced before it began
+            status=EmployeePackage.STATUS_SUPERSEDED, valid_to__lte=models.F('effective_date'),
+        ).order_by('effective_date', 'status', '-approved_at')
+
+    def with_stage(self, day):
+        """Adds `stage`: DRAFT, SCHEDULED, ACTIVE (paid on that day) or SUPERSEDED."""
+        everyone = EmployeePackage.objects
+        return self.annotate(stage=models.Case(
+            models.When(status=EmployeePackage.STATUS_DRAFT, then=models.Value('DRAFT')),
+            models.When(pk__in=everyone.starting_after(day).order_by().values('pk'), then=models.Value('SCHEDULED')),
+            models.When(pk=models.Subquery(
+                everyone.in_effect(day).filter(employee=models.OuterRef('employee')).values('pk')[:1]),
+                then=models.Value('ACTIVE')),
+            default=models.Value('SUPERSEDED'), output_field=models.CharField(),
+        ))
+
+
 class EmployeePackage(models.Model):
     STATUS_DRAFT = 'DRAFT'
     STATUS_ACTIVE = 'ACTIVE'
@@ -82,6 +118,7 @@ class EmployeePackage(models.Model):
         'core_hr.Employee', on_delete=models.PROTECT, related_name='packages'
     )
     effective_date = models.DateField()
+    # The last day paid; once superseded, the first day of the package that replaced it.
     valid_to = models.DateField(null=True, blank=True)
     total_ctc = models.DecimalField(max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=10, default='BND')
@@ -104,6 +141,8 @@ class EmployeePackage(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = PackageQuerySet.as_manager()
 
     class Meta:
         db_table = 'comp_employee_package'
