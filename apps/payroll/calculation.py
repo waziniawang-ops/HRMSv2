@@ -19,7 +19,7 @@ from apps.workforce.holidays import days_off
 from apps.workforce.models import HolidayCalendarEntry, LeaveRequest, OvertimeRequest
 
 from . import brunei
-from .models import EmployeePayrollProfile, PayrollAdjustment, PayrollElement, PayrollRun, Payslip, PayslipLine
+from .models import BankDetailChange, EmployeePayrollProfile, PayrollAdjustment, PayrollElement, PayrollRun, Payslip, PayslipLine
 
 ZERO = Decimal('0')
 CURRENCY = 'BND'
@@ -335,6 +335,10 @@ def calculate(run):
         hire_date__lte=run.period_end, payroll_profile__isnull=True,
         employment_status__in=('PROBATION', 'ACTIVE', 'SUSPENDED')).select_related('person'):
         warnings.append(f'{employee.person.legal_name} ({employee.employee_number}): no payroll profile, so not paid.')
+    for change in BankDetailChange.objects.filter(
+        profile__in=profiles, status=BankDetailChange.STATUS_PENDING).select_related('profile__employee__person'):
+        warnings.append(f'{change.profile.employee.person.legal_name} ({change.profile.employee.employee_number}): '
+                        'new bank details are waiting for approval.')
     if any(overtime.values()) and not month.holidays:
         warnings.append('No public holidays are recorded for this period, so no overtime was paid at holiday rates.')
     warnings += _late_items(run, {p.employee_id: p.employee.person.legal_name for p in profiles})

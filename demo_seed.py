@@ -496,6 +496,12 @@ for emp, bank, acc in [
        calendar=cal_monthly, bank_name=bank, bank_account_number=acc, pension_scheme='SPK',
        is_active=True, created_by=admin_u)
 
+# new_emp's move to CIMB (requested in section 14) is entered, waiting for a second person
+from apps.payroll.models import BankDetailChange
+gc(BankDetailChange, {'profile': EmployeePayrollProfile.objects.get(employee=new_emp),
+                      'bank_account_number': '8012-0099-7766'},
+   bank_name='CIMB Bank', requested_by=hr_maker)
+
 # May 2026 — PAID payroll run
 period_start = date(2026, 5, 1)
 period_end   = date(2026, 5, 31)

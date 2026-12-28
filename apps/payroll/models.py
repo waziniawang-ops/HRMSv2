@@ -92,8 +92,9 @@ class EmployeePayrollProfile(models.Model):
     calendar = models.ForeignKey(
         PayrollCalendar, on_delete=models.PROTECT, related_name='employee_profiles'
     )
-    bank_name = models.CharField(max_length=255)
-    bank_account_number = models.CharField(max_length=100)
+    # Where the salary goes. Only an approved BankDetailChange sets these; blank until the first one.
+    bank_name = models.CharField(max_length=255, blank=True)
+    bank_account_number = models.CharField(max_length=100, blank=True)
     bank_code = models.CharField(max_length=50, blank=True)
     pension_scheme = models.CharField(max_length=10, choices=PENSION_CHOICES, blank=True)
     is_active = models.BooleanField(default=True)
@@ -114,6 +115,48 @@ class EmployeePayrollProfile(models.Model):
 
     def __str__(self):
         return f"Payroll Profile: {self.employee}"
+
+
+class BankDetailChange(models.Model):
+    """New bank details for an employee's salary, until someone else has checked them."""
+    STATUS_PENDING = 'PENDING'
+    STATUS_APPROVED = 'APPROVED'
+    STATUS_REJECTED = 'REJECTED'
+    STATUS_CANCELLED = 'CANCELLED'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'),
+        (STATUS_APPROVED, 'Approved'),
+        (STATUS_REJECTED, 'Rejected'),
+        (STATUS_CANCELLED, 'Cancelled'),
+    ]
+    FIELDS = ('bank_name', 'bank_account_number', 'bank_code')
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    profile = models.ForeignKey(EmployeePayrollProfile, on_delete=models.CASCADE, related_name='bank_changes')
+    bank_name = models.CharField(max_length=255)
+    bank_account_number = models.CharField(max_length=100)
+    bank_code = models.CharField(max_length=50, blank=True)
+    # What it replaced, filled in on approval.
+    previous = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'payroll_bank_detail_change'
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['profile'], condition=models.Q(status='PENDING'), name='one_pending_bank_change'),
+        ]
+
+    def __str__(self):
+        return f"Bank details of {self.profile.employee} [{self.status}]"
 
 
 class PayrollRun(models.Model):
