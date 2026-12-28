@@ -89,6 +89,7 @@ Creates and initiates HR transactions. Cannot approve their own submissions.
 | **Onboarding — Cases** | Create, Read, Update cases. Submit case for HR review. |
 | **Onboarding — Tasks** | Read, mark tasks complete, verify tasks. |
 | **Workforce — Leave Types** | Create, Read, Update, Delete |
+| **Workforce — Leave Balances** | Read, adjust, and set up each year (run again in January to carry unused days over). Not your own balance. |
 | **Workforce — Leave Requests** | Read all. Approve/Reject requests. |
 | **Workforce — Attendance** | Read all. |
 | **Workforce — Overtime** | Read all. Approve OT requests. |

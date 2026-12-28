@@ -1,15 +1,22 @@
 from django.utils import timezone
+from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRMaker, IsHRChecker, IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
-from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_during_workflow, forbid_own_record
+from apps.accounts.guards import (
+    FrozenRecordMixin, OwnRecordsMixin, employee_belongs_to, forbid_during_workflow, forbid_own_record,
+)
 from apps.core_hr.leavers import deactivate_login
+from apps.core_hr.models import Employee
 from apps.workflow.actions import approve_record, reject_record, submit_record
+from apps.workflow.engine import WorkflowEngine
+from .balances import LEFT_COMPANY, check_request, open_balances, recalculate
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -128,6 +135,7 @@ class LeaveBalanceViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     serializer_class = LeaveBalanceSerializer
     permission_classes = [IsHRStaff]
     filterset_fields = ['employee', 'leave_type', 'year']
+    search_fields = ['employee__person__legal_name', 'employee__employee_number']
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve', 'my_balances']:
@@ -136,16 +144,51 @@ class LeaveBalanceViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def my_balances(self, request):
-        from apps.core_hr.models import Employee
         current_year = timezone.localdate().year
         try:
-            employee = Employee.objects.get(person__user=request.user)
+            employee = Employee.objects.select_related('person').get(person__user=request.user)
         except Employee.DoesNotExist:
             return Response({'detail': 'No employee record found.'}, status=404)
-        balances = LeaveBalance.objects.filter(
-            employee=employee, year=current_year
-        ).select_related('leave_type').order_by('leave_type__name')
-        return Response(LeaveBalanceSerializer(balances, many=True).data)
+        open_balances(current_year, [employee])
+        balances = self.queryset.filter(employee=employee, year=current_year)
+        # Leave they aren't entitled to and never took is only noise.
+        shown = [b for b in balances if b.entitled_days or b.carried_forward or b.used_days or b.pending_days]
+        return Response(LeaveBalanceSerializer(shown, many=True).data)
+
+    @action(detail=False, methods=['post'])
+    def set_up_year(self, request):
+        """Creates everyone's balances for a year, from the leave types and policies."""
+        this_year = timezone.localdate().year
+        try:
+            year = int(request.data.get('year', this_year))
+        except (TypeError, ValueError):
+            year = 0
+        if year not in (this_year, this_year + 1):
+            raise ValidationError({'year': [f'Choose {this_year} or {this_year + 1}.']})
+        staff = Employee.objects.exclude(employment_status__in=LEFT_COMPANY).select_related('person')
+        created, updated = open_balances(year, staff, add_carried=True)
+        log_action(request, 'SET_UP_YEAR', 'LeaveBalance', module='workforce',
+                   extra={'year': year, 'created': created, 'updated': updated})
+        return Response({'year': year, 'created': created, 'updated': updated})
+
+    def _save(self, serializer, save):
+        for employee in {serializer.validated_data.get('employee'), getattr(serializer.instance, 'employee', None)}:
+            forbid_own_record(self.request.user, employee)
+        with transaction.atomic():
+            save(serializer)
+            row = serializer.instance
+            recalculate(row.employee_id, row.leave_type_id, row.year)
+            row.refresh_from_db()
+
+    def perform_create(self, serializer):
+        self._save(serializer, super().perform_create)
+
+    def perform_update(self, serializer):
+        self._save(serializer, super().perform_update)
+
+    def perform_destroy(self, instance):
+        forbid_own_record(self.request.user, instance.employee)
+        super().perform_destroy(instance)
 
 
 class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
@@ -158,6 +201,47 @@ class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelV
     serializer_class = LeaveRequestSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['status', 'employee', 'leave_type']
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        check_request(serializer.instance)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        old = serializer.instance
+        changed = any(
+            name in serializer.validated_data and serializer.validated_data[name] != getattr(old, name)
+            for name in ('employee', 'leave_type', 'start_date', 'end_date', 'days_requested'))
+        super().perform_update(serializer)
+        if changed:
+            check_request(serializer.instance)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def cancel(self, request, pk=None):
+        """Withdraws leave and gives the days back. Staff can do this until it starts;
+        after that, or for someone else, it takes HR."""
+        leave = self.get_object()
+        reason = str(request.data.get('reason', ''))
+        mine = employee_belongs_to(leave.employee, request.user)
+        if not mine and not self.has_full_access():
+            raise PermissionDenied('Only the employee or HR can cancel this leave.')
+        # Same order as the approval engine: the approval first, then the leave.
+        if leave.workflow_request_id:
+            workflow = leave.workflow_request
+            WorkflowEngine(workflow.workflow_rule.workflow_code).cancel(request, workflow, reason)
+        leave = LeaveRequest.objects.select_for_update().get(pk=leave.pk)
+        if leave.status not in (LeaveRequest.STATUS_PENDING, LeaveRequest.STATUS_APPROVED):
+            raise ValidationError({'detail': f'This leave is {leave.get_status_display().lower()} and cannot be cancelled.'})
+        if mine and leave.status == LeaveRequest.STATUS_APPROVED and leave.start_date <= timezone.localdate():
+            raise ValidationError({'detail': 'This leave has already started. Please ask HR to cancel it.'})
+        leave.status = LeaveRequest.STATUS_CANCELLED
+        if reason:
+            leave.review_notes = reason
+        leave.save()
+        log_action(request, 'CANCEL', 'LeaveRequest', str(leave.pk), module='workforce', extra={'reason': reason})
+        return Response(self.get_serializer(leave).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def approve(self, request, pk=None):

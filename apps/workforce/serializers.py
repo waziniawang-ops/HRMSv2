@@ -59,17 +59,22 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
 
 
 class LeaveBalanceSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
+    employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
     available_days = serializers.ReadOnlyField()
 
     class Meta:
         model = LeaveBalance
         fields = [
-            'id', 'employee', 'leave_type', 'leave_type_name', 'year',
-            'entitled_days', 'used_days', 'pending_days', 'carried_forward',
+            'id', 'employee', 'employee_name', 'employee_number', 'leave_type', 'leave_type_name', 'year',
+            'entitled_days', 'opening_used_days', 'used_days', 'pending_days', 'carried_forward',
             'available_days', 'updated_at',
         ]
         read_only_fields = ['id', 'used_days', 'pending_days', 'updated_at']
+        extra_kwargs = {
+            name: {'min_value': 0} for name in ('entitled_days', 'opening_used_days', 'carried_forward')
+        }
 
 
 class LeaveRequestSerializer(serializers.ModelSerializer):

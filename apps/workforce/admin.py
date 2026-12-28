@@ -1,4 +1,5 @@
 from django.contrib import admin
+from .balances import recalculate
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -40,6 +41,11 @@ class LeaveBalanceAdmin(admin.ModelAdmin):
     list_display = ['employee', 'leave_type', 'year', 'entitled_days', 'used_days', 'pending_days']
     list_filter = ['year', 'leave_type']
     raw_id_fields = ['employee', 'leave_type']
+    readonly_fields = ['used_days', 'pending_days']
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        recalculate(obj.employee_id, obj.leave_type_id, obj.year)
 
 
 @admin.register(LeaveRequest)

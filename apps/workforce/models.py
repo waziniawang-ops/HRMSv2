@@ -148,6 +148,9 @@ class LeaveBalance(models.Model):
     )
     year = models.PositiveIntegerField()
     entitled_days = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    # Taken this year but not recorded here as leave requests, e.g. before go-live.
+    opening_used_days = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    # Worked out by balances.py from the leave requests; never set by hand.
     used_days = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     pending_days = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     carried_forward = models.DecimalField(max_digits=5, decimal_places=2, default=0)

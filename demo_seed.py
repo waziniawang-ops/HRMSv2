@@ -299,9 +299,6 @@ lr,_ = gc(LeaveRequest,
           status='APPROVED',
           reviewed_by=hr_maker,
           reviewed_at=timezone.now()-timedelta(hours=2))
-bal,_ = LeaveBalance.objects.get_or_create(employee=emp_ali,leave_type=annual,year=yr,
-    defaults={'entitled_days':Decimal('20'),'used_days':Decimal('0')})
-if bal.used_days == 0: bal.used_days=Decimal('3'); bal.save()
 
 # 5 days attendance for emp_ali
 for i in range(1,6):
