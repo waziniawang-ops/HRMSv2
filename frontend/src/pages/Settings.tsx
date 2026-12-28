@@ -127,7 +127,7 @@ export default function Settings() {
                 {isAdmin && (
                   <div className="space-y-3">
                     <label className="block text-sm font-medium text-gray-700">Change Currency</label>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <Select
                         value={activeCode}
                         onChange={e => setSelected(e.target.value)}
@@ -175,7 +175,7 @@ export default function Settings() {
                   These GL account codes are used when auto-generating GL postings from a payroll run. Per-element accounts
                   (basic pay, allowances, deductions, tax) are configured individually on the <strong>Payroll → Elements</strong> page.
                 </p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     label="Net Pay Payable Account"
                     value={activeGl?.net_pay_account ?? ''}
@@ -213,7 +213,7 @@ export default function Settings() {
 
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Settings2 size={18} className="text-orange-600" />
                 <CardTitle>Accounting System Integration</CardTitle>
@@ -236,7 +236,7 @@ export default function Settings() {
                   HRMSv2 will POST a JSON payload of GL journal entries to this endpoint. Until this is configured
                   and saved, that button stays disabled — CSV export works regardless.
                 </p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     label="Display Name"
                     placeholder="e.g. Xero, QuickBooks, Internal ERP"
@@ -252,7 +252,7 @@ export default function Settings() {
                     disabled={!isAdmin}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     label="Auth Header Name"
                     placeholder="Authorization"

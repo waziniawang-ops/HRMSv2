@@ -57,7 +57,7 @@ export default function Notifications() {
   return (
     <AppLayout title="Notifications">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Select
             value={statusFilter}
             onChange={e => { setStatusFilter(e.target.value); setPage(1) }}

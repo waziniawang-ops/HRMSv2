@@ -70,7 +70,7 @@ export default function HeadcountReport() {
 
         <Card>
           <CardHeader><CardTitle>Department Breakdown</CardTitle></CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="p-0 overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>

@@ -226,7 +226,7 @@ export default function TalentProfiles() {
 
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Talent Profiles</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Add Profile</Button>
             </div>
@@ -368,7 +368,7 @@ export default function TalentProfiles() {
             ))}
           </Select>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="9-Box Score" value={form.nine_box_score} onChange={set('nine_box_score')}>
               <option value="">— Not Assessed —</option>
               {NINE_BOX.map(n => <option key={n.value} value={n.value}>{n.label}</option>)}
@@ -379,7 +379,7 @@ export default function TalentProfiles() {
             </Select>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Flight Risk" value={form.flight_risk} onChange={set('flight_risk')}>
               <option value="LOW">Low</option>
               <option value="MEDIUM">Medium</option>

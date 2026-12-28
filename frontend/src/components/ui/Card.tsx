@@ -10,7 +10,7 @@ export function Card({ children, className }: { children: ReactNode; className?:
 }
 
 export function CardHeader({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('px-6 py-4 border-b border-gray-100', className)}>{children}</div>
+  return <div className={cn('px-4 sm:px-6 py-4 border-b border-gray-100', className)}>{children}</div>
 }
 
 export function CardTitle({ children, className }: { children: ReactNode; className?: string }) {
@@ -18,5 +18,5 @@ export function CardTitle({ children, className }: { children: ReactNode; classN
 }
 
 export function CardContent({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('px-6 py-4', className)}>{children}</div>
+  return <div className={cn('px-4 sm:px-6 py-4', className)}>{children}</div>
 }

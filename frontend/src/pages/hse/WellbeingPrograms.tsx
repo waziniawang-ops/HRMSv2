@@ -87,11 +87,11 @@ export default function WellbeingPrograms() {
             {PROGRAM_TYPES.map(t => <option key={t} value={t}>{t.replace('_',' ')}</option>)}
           </Select>
           <Textarea label="Description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={2} />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Start Date *" type="date" value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} required />
             <Input label="End Date" type="date" value={form.end_date} onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select label="Status" value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}>
               {['PLANNED','ACTIVE','COMPLETED','CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
             </Select>

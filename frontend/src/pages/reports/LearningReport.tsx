@@ -45,7 +45,7 @@ export default function LearningReport() {
                   </div>
                 </div>
                 <div className="space-y-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center">
                       <BookOpen size={18} className="text-orange-600" />
                     </div>
@@ -54,7 +54,7 @@ export default function LearningReport() {
                       <p className="text-xs text-gray-500">Mandatory Assignments</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center">
                       <CheckCircle2 size={18} className="text-green-600" />
                     </div>
@@ -63,7 +63,7 @@ export default function LearningReport() {
                       <p className="text-xs text-gray-500">Completed</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-red-100 flex items-center justify-center">
                       <AlertCircle size={18} className="text-red-500" />
                     </div>
@@ -80,7 +80,7 @@ export default function LearningReport() {
               <CardHeader><CardTitle>Compliance Status</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div className={`p-5 rounded-2xl ${rate >= 80 ? 'bg-green-50' : rate >= 60 ? 'bg-yellow-50' : 'bg-red-50'}`}>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <TrendingUp size={24} className={rate >= 80 ? 'text-green-600' : rate >= 60 ? 'text-yellow-600' : 'text-red-600'} />
                     <div>
                       <p className={`font-bold text-lg ${rate >= 80 ? 'text-green-800' : rate >= 60 ? 'text-yellow-800' : 'text-red-800'}`}>

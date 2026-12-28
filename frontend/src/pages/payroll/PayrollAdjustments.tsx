@@ -65,7 +65,7 @@ export default function PayrollAdjustments() {
   return (
     <AppLayout title="Payroll Adjustments">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Select aria-label="Payroll run" value={run?.id ?? ''} onChange={e => { setPicked(e.target.value); setPage(1) }} className="w-96">
             {runs?.map(r => <option key={r.id} value={r.id}>{r.calendar_display}: {fmt(r.period_start)} to {fmt(r.period_end)} [{r.status}]</option>)}
           </Select>

@@ -103,7 +103,7 @@ export default function Packages() {
   const amountFields = (
     <div>
       <p className="text-sm font-medium text-gray-700 mb-2">Monthly amounts</p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {usable.map(c => (
           <Input key={c.id} label={c.category === 'BASIC' ? `${c.name} *` : c.name} type="number" min="0" step="0.01" required={c.category === 'BASIC'} value={amounts[c.id] ?? ''} onChange={e => setAmounts(a => ({ ...a, [c.id]: e.target.value }))} />
         ))}
@@ -117,8 +117,8 @@ export default function Packages() {
   return (
     <AppLayout title="Compensation Packages">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 flex-1">
             <div className="relative">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input className="pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm w-64 focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Search employee..." value={search} onChange={e => setSearch(e.target.value)} />
@@ -184,7 +184,7 @@ export default function Packages() {
               {employees.map(e => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_number})</option>)}
             </Select>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Effective Date *" type="date" value={form.effective_date} onChange={e => setForm(f => ({ ...f, effective_date: e.target.value }))} required />
             <Select label="Currency" value={form.currency} onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}>
               {['BND','USD','SGD','MYR'].map(c => <option key={c} value={c}>{c}</option>)}

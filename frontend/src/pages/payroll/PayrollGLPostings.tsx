@@ -129,7 +129,7 @@ export default function PayrollGLPostings() {
       <div className="space-y-4">
         <Card>
           <div className="p-4 flex flex-wrap items-center gap-3 justify-between">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap max-w-full items-center gap-3">
               <Select value={effectiveRunId} onChange={e => setRunId(e.target.value)} className="w-80">
                 {runs.map(r => (
                   <option key={r.id} value={r.id}>
@@ -138,7 +138,7 @@ export default function PayrollGLPostings() {
                 ))}
               </Select>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="secondary"
                 onClick={() => generate.mutate()}
@@ -177,7 +177,7 @@ export default function PayrollGLPostings() {
         </Card>
 
         {postings.length > 0 && (
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Card>
               <div className="p-4">
                 <p className="text-xs text-gray-500 uppercase tracking-wide">Total Debit</p>

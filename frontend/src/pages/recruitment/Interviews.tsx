@@ -158,8 +158,8 @@ export default function Interviews() {
   return (
     <AppLayout title="Interviews">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-3">
             <Select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} className="w-40">
               <option value="">All Types</option>
               {INTERVIEW_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
@@ -216,7 +216,7 @@ export default function Interviews() {
             <option value="">— Select Application —</option>
             {applications?.results.map(a => <option key={a.id} value={a.id}>{a.applicant_display ?? a.id}</option>)}
           </Select>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Interview Type" value={form.interview_type} onChange={set('interview_type')}>
               {INTERVIEW_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
             </Select>
@@ -224,7 +224,7 @@ export default function Interviews() {
               {INTERVIEW_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DateTimePicker label="Scheduled At" required value={form.scheduled_at} onChange={v => setForm(prev => ({ ...prev, scheduled_at: v }))} />
             <Input label="Round Number" type="number" min={1} value={form.round_number} onChange={set('round_number')} />
           </div>
@@ -258,7 +258,7 @@ export default function Interviews() {
       <Modal open={!!scoring} onClose={() => setScoring(null)} title="Interview Feedback">
         <form onSubmit={e => { e.preventDefault(); if (scoring) sendFeedback.mutate(scoring.id) }} className="space-y-4">
           <p className="text-sm text-gray-600">{scoring?.application_display}</p>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Overall Score (0–10)" type="number" min={0} max={10} step="0.5" value={feedback.overall_score} onChange={e => setFeedback(f => ({ ...f, overall_score: e.target.value }))} />
             <Select label="Recommendation *" required value={feedback.recommendation} onChange={e => setFeedback(f => ({ ...f, recommendation: e.target.value }))}>
               <option value="PROCEED">Proceed</option>

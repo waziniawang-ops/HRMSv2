@@ -82,13 +82,13 @@ export default function BonusCycles() {
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Bonus Cycle">
         <form onSubmit={e => { e.preventDefault(); create.mutate({ ...form, budget_pool: Number(form.budget_pool) }) }} className="space-y-4">
           <Input label="Name *" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} required />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Year *" type="number" value={String(form.year)} onChange={e => setForm(f => ({ ...f, year: Number(e.target.value) }))} required />
             <Select label="Type" value={form.bonus_type} onChange={e => setForm(f => ({ ...f, bonus_type: e.target.value }))}>
               {TYPES.map(t => <option key={t} value={t}>{t}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Budget Pool *" type="number" step="0.01" value={form.budget_pool} onChange={e => setForm(f => ({ ...f, budget_pool: e.target.value }))} required />
             <Select label="Currency" value={form.currency} onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}>
               {['BND','USD','SGD','MYR'].map(c => <option key={c} value={c}>{c}</option>)}

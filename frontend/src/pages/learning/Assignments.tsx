@@ -105,7 +105,7 @@ export default function Assignments() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Learning Assignments</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Assign Course</Button>
             </div>
@@ -158,7 +158,7 @@ export default function Assignments() {
             <option value="">— Select Course —</option>
             {courses?.results.map(c => <option key={c.id} value={c.id}>{c.title} ({c.code})</option>)}
           </Select>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker label="Due Date" value={form.due_date} onChange={v => setForm(prev => ({ ...prev, due_date: v }))} />
             <Select label="Status" value={form.status} onChange={set('status')}>
               {ASSIGNMENT_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}

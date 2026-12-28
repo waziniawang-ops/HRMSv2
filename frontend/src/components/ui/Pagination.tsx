@@ -15,7 +15,7 @@ export function Pagination({ count, page, pageSize, onPage }: PaginationProps) {
   const to = Math.min(page * pageSize, count)
 
   return (
-    <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-gray-100">
       <p className="text-sm text-gray-500">
         Showing <span className="font-medium text-gray-900">{from}–{to}</span> of{' '}
         <span className="font-medium text-gray-900">{count}</span> results

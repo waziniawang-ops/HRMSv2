@@ -108,7 +108,7 @@ function StepBuilder({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium text-gray-700">Approval Steps</p>
         <Button type="button" size="sm" variant="secondary" onClick={addStep}>
           <Plus size={13} /> Add Step
@@ -122,7 +122,7 @@ function StepBuilder({
       )}
 
       {steps.map((s, i) => (
-        <div key={i} className="flex items-center gap-2 p-3 bg-gray-50 rounded-xl border border-gray-100">
+        <div key={i} className="flex flex-wrap sm:flex-nowrap items-center gap-2 p-3 bg-gray-50 rounded-xl border border-gray-100">
           <GripVertical size={14} className="text-gray-300 shrink-0" />
 
           {/* Step number badge */}
@@ -134,7 +134,7 @@ function StepBuilder({
           <select
             value={s.role}
             onChange={e => updateStep(i, 'role', e.target.value)}
-            className="flex-1 px-2 py-1.5 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
+            className="flex-1 min-w-40 sm:min-w-0 px-2 py-1.5 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-500"
           >
             {ROLES.map(r => (
               <option key={r.value} value={r.value}>{r.label}</option>
@@ -272,7 +272,7 @@ function RuleModal({
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         {/* Row 1: code + module */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label="Workflow Code"
             value={form.workflow_code}
@@ -325,7 +325,7 @@ function RuleModal({
         />
 
         {/* Effective dates */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <DatePicker
             label="Effective From"
             value={form.effective_from}
@@ -522,7 +522,7 @@ export default function WorkflowRules() {
                     <p className="text-gray-500 text-xs">Version</p>
                     <p className="font-semibold text-gray-900">v{selected.version}</p>
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <p className="text-gray-500 text-xs">Applies To</p>
                     <p className="font-semibold text-gray-900 font-mono text-xs">{selected.applies_to}</p>
                   </div>

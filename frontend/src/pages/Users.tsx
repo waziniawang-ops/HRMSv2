@@ -148,7 +148,7 @@ export default function UsersPage() {
   return (
     <AppLayout title="User Management">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -219,15 +219,15 @@ export default function UsersPage() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit User — ${editing.username}` : 'Add User'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="First Name *" value={form.first_name} onChange={e => setForm(f => ({ ...f, first_name: e.target.value }))} required />
             <Input label="Last Name" value={form.last_name} onChange={e => setForm(f => ({ ...f, last_name: e.target.value }))} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Username *" value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} required disabled={!!editing} />
             <Input label="Email *" type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} required disabled={!!editing} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Primary Role *" value={form.primary_role} onChange={e => setForm(f => {
               const next = e.target.value
               // ensure primary is always in role_codes
@@ -247,7 +247,7 @@ export default function UsersPage() {
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Additional Roles <span className="text-gray-400 font-normal">(select all that apply)</span>
             </label>
-            <div className="grid grid-cols-3 gap-2 p-3 border border-gray-200 rounded-lg bg-gray-50 max-h-52 overflow-y-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 border border-gray-200 rounded-lg bg-gray-50 max-h-52 overflow-y-auto">
               {ALL_ROLES.map(r => {
                 const checked = form.role_codes.includes(r.code)
                 const isPrimary = r.code === form.primary_role

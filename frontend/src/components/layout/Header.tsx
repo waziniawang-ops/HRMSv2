@@ -1,4 +1,4 @@
-import { Bell, LogOut, User } from 'lucide-react'
+import { Bell, LogOut, Menu, PanelLeftClose, PanelLeftOpen, User } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
@@ -8,9 +8,12 @@ import api from '@/lib/api'
 
 interface HeaderProps {
   title: string
+  collapsed: boolean
+  onToggleCollapsed: () => void
+  onOpenDrawer: () => void
 }
 
-export function Header({ title }: HeaderProps) {
+export function Header({ title, collapsed, onToggleCollapsed, onOpenDrawer }: HeaderProps) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -33,11 +36,29 @@ export function Header({ title }: HeaderProps) {
     : ''
 
   return (
-    <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-6 sticky top-0 z-20">
-      <h1 className="text-base font-semibold text-gray-900">{title}</h1>
-
-      <div className="flex items-center gap-3">
+    <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between gap-2 px-3 sm:px-6 sticky top-0 z-20">
+      <div className="flex items-center gap-2 min-w-0">
         <button
+          onClick={onOpenDrawer}
+          aria-label="Open menu"
+          className="lg:hidden p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
+        >
+          <Menu size={20} />
+        </button>
+        <button
+          onClick={onToggleCollapsed}
+          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+          title={collapsed ? 'Expand menu' : 'Collapse menu'}
+          className="hidden lg:block -ml-2 p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
+        >
+          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+        <h1 className="text-base font-semibold text-gray-900 truncate">{title}</h1>
+      </div>
+
+      <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+        <button
+          aria-label="Notifications"
           className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
           onClick={() => navigate('/notifications')}
         >
@@ -52,12 +73,13 @@ export function Header({ title }: HeaderProps) {
         <div className="relative">
           <button
             onClick={() => setMenuOpen(o => !o)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
+            aria-label="Account"
+            className="flex items-center gap-2 px-2 sm:px-3 py-1.5 rounded-lg hover:bg-gray-100 transition-colors"
           >
             <div className="w-7 h-7 rounded-full bg-orange-600 flex items-center justify-center">
               <User size={14} className="text-white" />
             </div>
-            <div className="text-left">
+            <div className="hidden sm:block text-left">
               <p className="text-sm font-medium text-gray-900 leading-none">
                 {user?.first_name} {user?.last_name}
               </p>
@@ -71,7 +93,8 @@ export function Header({ title }: HeaderProps) {
               <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-xl shadow-lg border border-gray-200 py-1 z-20">
                 <div className="px-4 py-2 border-b border-gray-100">
                   <p className="text-xs font-medium text-gray-900">{user?.username}</p>
-                  <p className="text-xs text-gray-500">{user?.email}</p>
+                  <p className="text-xs text-gray-500 break-words">{user?.email}</p>
+                  <p className="text-xs text-gray-500 sm:hidden">{roleLabel}</p>
                 </div>
                 <button
                   onClick={handleLogout}

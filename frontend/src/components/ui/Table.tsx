@@ -1,10 +1,40 @@
 import { cn } from '@/lib/utils'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
+/** Copies each column's heading onto its cells, for index.css to show on phones. */
+function labelCells(table: HTMLTableElement) {
+  const headings = [...(table.tHead?.rows[0]?.cells ?? [])].map(th => th.textContent?.trim() ?? '')
+  for (const body of table.tBodies) {
+    for (const row of body.rows) {
+      // A row that opens with a wide cell holds details of the one above, not columns.
+      const isDetail = row.cells[0]?.colSpan > 1
+      let column = 0
+      for (const cell of row.cells) {
+        const label = isDetail || cell.colSpan > 1 ? '' : headings[column] ?? ''
+        if (cell.dataset.label !== label) cell.dataset.label = label
+        column += cell.colSpan
+      }
+    }
+  }
+}
+
+/** A table on wide screens; on phones each row becomes a card, so nothing is off to the side. */
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLTableElement>(null)
+
+  useEffect(() => {
+    const table = ref.current
+    if (!table) return
+    labelCells(table)
+    // Rows also change without this component rendering again, e.g. when one is opened.
+    const observer = new MutationObserver(() => labelCells(table))
+    observer.observe(table, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [])
+
   return (
-    <div className={cn('overflow-x-auto', className)}>
-      <table className="w-full text-sm">{children}</table>
+    <div className={cn('stacked-table overflow-x-auto', className)}>
+      <table ref={ref} className="w-full text-sm">{children}</table>
     </div>
   )
 }

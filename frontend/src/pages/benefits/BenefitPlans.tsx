@@ -49,7 +49,7 @@ export default function BenefitPlans() {
   return (
     <AppLayout title="Benefit Plans">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input className="pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm w-64 focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Search plans..." value={search} onChange={e => setSearch(e.target.value)} />
@@ -90,17 +90,17 @@ export default function BenefitPlans() {
       </div>
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit Benefit Plan' : 'New Benefit Plan'}>
         <form onSubmit={e => { e.preventDefault(); save.mutate(form) }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Code *" value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase() }))} required disabled={!!editing} />
             <Input label="Name *" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} required />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select label="Category" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
               {CATS.map(c => <option key={c} value={c}>{c}</option>)}
             </Select>
             <Input label="Provider" value={form.provider} onChange={e => setForm(f => ({ ...f, provider: e.target.value }))} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Employee Rate (0-1)" type="number" step="0.0001" min="0" max="1" value={form.employee_contribution_rate} onChange={e => setForm(f => ({ ...f, employee_contribution_rate: e.target.value }))} />
             <Input label="Employer Rate (0-1)" type="number" step="0.0001" min="0" max="1" value={form.employer_contribution_rate} onChange={e => setForm(f => ({ ...f, employer_contribution_rate: e.target.value }))} />
           </div>

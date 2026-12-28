@@ -69,7 +69,7 @@ export default function ProfileChanges() {
   return (
     <AppLayout title="Profile Change Requests">
       <div className="space-y-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-36">
             <option value="">All Statuses</option>
             {['PENDING','APPROVED','REJECTED'].map(s => <option key={s} value={s}>{s}</option>)}

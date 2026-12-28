@@ -173,7 +173,7 @@ export default function Offers() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Offer Letters</CardTitle>
               {canEdit && <Button onClick={openCreate}><Plus size={16} />New Offer</Button>}
             </div>
@@ -233,7 +233,7 @@ export default function Offers() {
             <option value="">— Select Application —</option>
             {applications?.results.map(a => <option key={a.id} value={a.id}>{a.applicant_display ?? a.id}</option>)}
           </Select>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Position" value={form.position} onChange={set('position')}>
               <option value="">— Select Position —</option>
               {positions?.results.map(p => <option key={p.id} value={p.id}>{p.title} ({p.position_code})</option>)}
@@ -243,16 +243,16 @@ export default function Offers() {
               {grades?.results.map(g => <option key={g.id} value={g.id}>{g.grade_code} — {g.grade_name}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label={`Basic Salary (${symbol})`} type="number" step="0.01" required value={form.basic_salary} onChange={set('basic_salary')} placeholder="e.g. 5000.00" />
             <Input label={`Total Package (${symbol})`} type="number" step="0.01" required value={form.total_package} onChange={set('total_package')} placeholder="e.g. 6500.00" />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Employment Type" value={form.employment_type} onChange={set('employment_type')}>
               {EMP_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker label="Start Date" value={form.start_date} onChange={v => setForm(prev => ({ ...prev, start_date: v }))} />
             <DatePicker label="Expiry Date" value={form.expiry_date} onChange={v => setForm(prev => ({ ...prev, expiry_date: v }))} />
           </div>

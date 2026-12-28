@@ -98,7 +98,7 @@ export default function Holidays() {
   return (
     <AppLayout title="Public Holidays">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Select aria-label="Year" value={year} onChange={e => setYear(Number(e.target.value))} className="w-32">
             {[...new Set([year, ...[-1, 0, 1, 2].map(n => THIS_YEAR + n)])].sort().map(y => <option key={y} value={y}>{y}</option>)}
           </Select>

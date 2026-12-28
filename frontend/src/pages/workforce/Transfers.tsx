@@ -121,7 +121,7 @@ export default function Transfers() {
   return (
     <AppLayout title="Transfers & Movements">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-44">
             <option value="">All Statuses</option>
             {['PENDING','APPROVED','REJECTED','CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
@@ -163,7 +163,7 @@ export default function Transfers() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit Transfer — ${editing.employee_name}` : 'Initiate Transfer'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required disabled={!!editing}>
               <option value="">Select employee…</option>
               {employees.map(e => <option key={e.id} value={e.id}>{e.person_display || e.employee_number}</option>)}
@@ -172,7 +172,7 @@ export default function Transfers() {
               {['TRANSFER','PROMOTION','DEMOTION','LATERAL','SECONDMENT'].map(m => <option key={m} value={m}>{m}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="From Position" value={form.from_position} onChange={e => setForm(f => ({ ...f, from_position: e.target.value }))}>
               <option value="">Select position…</option>
               {positions.map(p => <option key={p.id} value={p.id}>{p.title} ({p.position_code})</option>)}
@@ -182,7 +182,7 @@ export default function Transfers() {
               {positions.map(p => <option key={p.id} value={p.id}>{p.title} ({p.position_code})</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Select label="From Grade" value={form.from_grade} onChange={e => setForm(f => ({ ...f, from_grade: e.target.value }))}>
               <option value="">Select…</option>
               {grades.map(g => <option key={g.id} value={g.id}>{g.grade_code} – {g.grade_name}</option>)}

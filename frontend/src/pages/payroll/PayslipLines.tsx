@@ -140,7 +140,7 @@ export default function PayslipLines() {
         </Card>
 
         {lines.length > 0 && (
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Card>
               <div className="p-4">
                 <p className="text-xs text-gray-500 uppercase tracking-wide">Gross (Basic + Allowances)</p>
@@ -214,7 +214,7 @@ export default function PayslipLines() {
             <option value="">Select element…</option>
             {elements.map(el => <option key={el.id} value={el.id}>{el.code} — {el.name} ({el.category})</option>)}
           </Select>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Amount *" type="number" step="0.01" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} required />
             <Input label="Taxable Amount" type="number" step="0.01" placeholder="defaults to 0" value={form.taxable_amount} onChange={e => setForm(f => ({ ...f, taxable_amount: e.target.value }))} />
           </div>

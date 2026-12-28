@@ -137,18 +137,18 @@ export default function LeaveTypes() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit — ${editing.name}` : 'Add Leave Type'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Code *" value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} placeholder="AL" required />
             <Input label="Name *" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Annual Leave" required />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Days Per Year *" type="number" value={form.days_per_year} onChange={e => setForm(f => ({ ...f, days_per_year: e.target.value }))} placeholder="14" required />
             <Select label="Leave Counts" value={form.counts_every_day} onChange={e => setForm(f => ({ ...f, counts_every_day: e.target.value }))}>
               <option value="false">Working days only</option>
               <option value="true">Every day, weekends included</option>
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Select label="Paid Leave" value={form.is_paid} onChange={e => setForm(f => ({ ...f, is_paid: e.target.value }))}>
               <option value="true">Paid</option>
               <option value="false">Unpaid</option>
@@ -162,7 +162,7 @@ export default function LeaveTypes() {
               <option value="true">Yes</option>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Max Carry Days" type="number" value={form.max_carry_days} onChange={e => setForm(f => ({ ...f, max_carry_days: e.target.value }))} />
             <Select label="Active" value={form.is_active} onChange={e => setForm(f => ({ ...f, is_active: e.target.value }))}>
               <option value="true">Active</option>

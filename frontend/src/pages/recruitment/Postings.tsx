@@ -157,7 +157,7 @@ export default function Postings() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Job Postings</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />New Posting</Button>
             </div>
@@ -219,7 +219,7 @@ export default function Postings() {
           <Input label="Title" required value={form.title} onChange={set('title')} placeholder="e.g. Senior Software Engineer" />
           <Textarea label="Description" rows={4} value={form.description} onChange={set('description')} placeholder="Describe the role and responsibilities…" />
           <Textarea label="Requirements" rows={3} value={form.requirements} onChange={set('requirements')} placeholder="List required skills and qualifications…" />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Visibility" value={form.visibility} onChange={set('visibility')}>
               {VISIBILITY_OPTIONS.map(v => <option key={v} value={v}>{v}</option>)}
             </Select>
@@ -228,7 +228,7 @@ export default function Postings() {
             <option value="">— None —</option>
             {requisitions?.results.map(r => <option key={r.id} value={r.id}>{r.requisition_number}</option>)}
           </Select>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker label="Opening Date" value={form.opening_date} onChange={v => setForm(prev => ({ ...prev, opening_date: v }))} />
             <DatePicker label="Closing Date" value={form.closing_date} onChange={v => setForm(prev => ({ ...prev, closing_date: v }))} />
           </div>

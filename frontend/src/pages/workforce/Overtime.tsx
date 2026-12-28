@@ -121,7 +121,7 @@ export default function Overtime() {
   return (
     <AppLayout title="Overtime Requests">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-44">
             <option value="">All Statuses</option>
             {['PENDING','APPROVED','REJECTED','CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
@@ -167,7 +167,7 @@ export default function Overtime() {
       <Modal open={modalOpen} onClose={closeModal} title={editing ? 'Edit OT Request' : 'New Overtime Request'}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <EmployeeSelect value={form.employee} onChange={employee => setForm(f => ({ ...f, employee }))} disabled={!!editing} />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker label="Date" required value={form.date} onChange={v => setForm(f => ({ ...f, date: v }))} />
             <Input label="Hours Requested *" type="number" step="0.5" value={form.hours_requested} onChange={e => setForm(f => ({ ...f, hours_requested: e.target.value }))} required />
           </div>

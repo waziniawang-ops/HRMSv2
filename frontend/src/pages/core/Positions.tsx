@@ -185,7 +185,7 @@ export default function Positions() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Positions</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Add Position</Button>
             </div>
@@ -265,11 +265,11 @@ export default function Positions() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit — ${editing.title}` : 'Add Position'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Position Code" required value={form.position_code} onChange={set('position_code')} placeholder="e.g. POS-001" />
             <Input label="Title" required value={form.title} onChange={set('title')} placeholder="e.g. Senior Engineer" />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Status" value={form.status} onChange={set('status')}>
               {POSITION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
@@ -278,7 +278,7 @@ export default function Positions() {
               {orgUnits?.results.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Job" required value={form.job} onChange={set('job')}>
               <option value="">— Select Job —</option>
               {jobs?.results.map(j => <option key={j.id} value={j.id}>{j.job_title} ({j.job_code})</option>)}
@@ -288,7 +288,7 @@ export default function Positions() {
               {grades?.results.map(g => <option key={g.id} value={g.id}>{g.grade_code} — {g.grade_name}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Cost Centre" required value={form.cost_center} onChange={set('cost_center')}>
               <option value="">— Select Cost Centre —</option>
               {costCenters?.results.map(c => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}

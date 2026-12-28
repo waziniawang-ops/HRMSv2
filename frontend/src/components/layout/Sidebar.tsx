@@ -4,7 +4,7 @@ import {
   UserCheck, Calendar, BarChart3, GitBranch, TrendingUp,
   BookOpen, Bell, Shield, ChevronDown, ChevronRight, ScanFace, Settings2,
   DollarSign, Gift, Inbox, HeadphonesIcon, Scale, FileText, LogOut,
-  AlertTriangle, Receipt, Zap, Award
+  AlertTriangle, Receipt, Zap, Award, X
 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -258,32 +258,60 @@ function filterNavItems(items: NavItem[], userRoles: RoleCode[], enabledModules:
     .filter(item => !item.children || item.children.length > 0)
 }
 
-function NavGroup({ item }: { item: NavItem }) {
+/** The sidebar only shrinks to icons on wide screens, so its labels hide there alone. */
+function hideWhen(collapsed: boolean) {
+  return collapsed && 'lg:hidden'
+}
+
+interface NavGroupProps {
+  item: NavItem
+  collapsed: boolean
+  onExpand: () => void
+  onNavigate: () => void
+}
+
+function NavGroup({ item, collapsed, onExpand, onNavigate }: NavGroupProps) {
   const location = useLocation()
   const isActive = item.children?.some(c => location.pathname.startsWith(c.path))
   const [open, setOpen] = useState(isActive ?? false)
 
+  function toggle() {
+    // As icons there is no room for the pages below, so make room first.
+    if (collapsed && window.matchMedia('(min-width: 64rem)').matches) {
+      onExpand()
+      setOpen(true)
+    } else {
+      setOpen(o => !o)
+    }
+  }
+
   return (
     <div>
       <button
-        onClick={() => setOpen(o => !o)}
+        onClick={toggle}
+        aria-expanded={open}
+        aria-label={item.label}
+        title={collapsed ? item.label : undefined}
         className={cn(
           'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors text-left',
-          isActive ? 'text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+          isActive ? 'text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800',
+          collapsed && 'lg:justify-center',
+          collapsed && isActive && 'lg:bg-orange-600'
         )}
       >
         <item.icon size={18} className="shrink-0" />
-        <span className="flex-1">{item.label}</span>
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <span className={cn('flex-1', hideWhen(collapsed))}>{item.label}</span>
+        <span className={cn(hideWhen(collapsed))}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
       </button>
       {open && (
-        <div className="ml-7 mt-1 space-y-0.5">
+        <div className={cn('ml-7 mt-1 space-y-0.5', hideWhen(collapsed))}>
           {item.children!.map(child => (
             <NavLink
               key={child.path}
               to={child.path}
+              onClick={onNavigate}
               className={({ isActive }) => cn(
-                'block px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                'block px-3 py-2.5 lg:py-1.5 rounded-lg text-xs font-medium transition-colors',
                 isActive ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
               )}
             >
@@ -296,48 +324,73 @@ function NavGroup({ item }: { item: NavItem }) {
   )
 }
 
-export function Sidebar() {
+interface SidebarProps {
+  collapsed: boolean
+  onExpand: () => void
+  drawerOpen: boolean
+  onCloseDrawer: () => void
+}
+
+export function Sidebar({ collapsed, onExpand, drawerOpen, onCloseDrawer }: SidebarProps) {
   const { user } = useAuth()
   // user.roles is the full effective set; fall back to [primary role] if missing
   const userRoles = user?.roles?.length ? user.roles : (user?.role ? [user.role] : [])
   const navItems = filterNavItems(ALL_NAV_ITEMS, userRoles, user?.enabled_modules ?? null)
 
   return (
-    <aside className="fixed inset-y-0 left-0 w-60 bg-gradient-to-b from-slate-900 via-orange-950 to-slate-900 flex flex-col z-30">
+    <aside
+      className={cn(
+        'fixed inset-y-0 left-0 w-64 bg-gradient-to-b from-slate-900 via-orange-950 to-slate-900 flex flex-col z-40',
+        'transition-[translate,width,visibility] duration-200 lg:visible lg:translate-x-0',
+        drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full',
+        collapsed ? 'lg:w-16' : 'lg:w-60'
+      )}
+    >
       <div className="px-4 py-5 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center shrink-0">
             <Briefcase size={16} className="text-white" />
           </div>
-          <div>
+          <div className={cn('flex-1', hideWhen(collapsed))}>
             <p className="text-sm font-bold text-white leading-none">{APP_NAME}</p>
             <p className="text-[10px] text-slate-400 mt-0.5">{APP_TAGLINE}</p>
           </div>
+          <button
+            onClick={onCloseDrawer}
+            aria-label="Close menu"
+            className="lg:hidden p-2 -mr-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+          >
+            <X size={18} />
+          </button>
         </div>
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">
         {navItems.map(item =>
           item.children ? (
-            <NavGroup key={item.label} item={item} />
+            <NavGroup key={item.label} item={item} collapsed={collapsed} onExpand={onExpand} onNavigate={onCloseDrawer} />
           ) : (
             <NavLink
               key={item.path}
               to={item.path!}
               end
+              onClick={onCloseDrawer}
+              aria-label={item.label}
+              title={collapsed ? item.label : undefined}
               className={({ isActive }) => cn(
                 'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                isActive ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                isActive ? 'bg-orange-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800',
+                collapsed && 'lg:justify-center'
               )}
             >
               <item.icon size={18} className="shrink-0" />
-              {item.label}
+              <span className={cn(hideWhen(collapsed))}>{item.label}</span>
             </NavLink>
           )
         )}
       </nav>
 
-      <div className="px-3 py-3 border-t border-slate-800">
+      <div className={cn('px-3 py-3 border-t border-slate-800', hideWhen(collapsed))}>
         <p className="text-[10px] text-slate-500 text-center">{ORG_NAME} © {CURRENT_YEAR}</p>
       </div>
     </aside>

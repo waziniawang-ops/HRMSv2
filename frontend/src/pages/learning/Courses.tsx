@@ -97,7 +97,7 @@ export default function Courses() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Courses</CardTitle>
               {canEdit && <Button onClick={openCreate}><Plus size={16} />Add Course</Button>}
             </div>
@@ -142,19 +142,19 @@ export default function Courses() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit — ${editing.title}` : 'Add Course'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Course Code" required value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} placeholder="AWS-SAA-001" />
             <Input label="Title" required value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="AWS Solutions Architect" />
           </div>
           <Textarea label="Description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Select label="Type" value={form.course_type} onChange={e => setForm(f => ({ ...f, course_type: e.target.value }))}>
               {['ELEARNING', 'CLASSROOM', 'BLENDED', 'VIRTUAL', 'ON_THE_JOB'].map(t => <option key={t} value={t}>{t}</option>)}
             </Select>
             <Input label="Duration (hours)" type="number" step="0.5" required value={form.duration_hours} onChange={e => setForm(f => ({ ...f, duration_hours: e.target.value }))} />
             <Input label="Passing Score (%)" type="number" value={form.passing_score} onChange={e => setForm(f => ({ ...f, passing_score: e.target.value }))} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Mandatory" value={form.is_mandatory} onChange={e => setForm(f => ({ ...f, is_mandatory: e.target.value }))}>
               <option value="false">No</option>
               <option value="true">Yes</option>
