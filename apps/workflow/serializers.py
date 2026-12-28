@@ -1,5 +1,7 @@
 from rest_framework import serializers
+from apps.accounts.guards import IN_REVIEW
 from .models import WorkflowRule, WorkflowRequest, WorkflowStep, WorkflowComment, WorkflowHistory, WorkflowAttachment, WorkflowActor
+from .outcomes import load_record
 
 
 class WorkflowRuleSerializer(serializers.ModelSerializer):
@@ -60,6 +62,8 @@ class WorkflowRequestSerializer(serializers.ModelSerializer):
     history = WorkflowHistorySerializer(many=True, read_only=True)
     maker_display = serializers.SerializerMethodField()
     workflow_code = serializers.CharField(source='workflow_rule.workflow_code', read_only=True)
+    record_summary = serializers.SerializerMethodField()
+    can_act = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkflowRequest
@@ -67,9 +71,24 @@ class WorkflowRequestSerializer(serializers.ModelSerializer):
             'id', 'workflow_code', 'module_code', 'object_type', 'object_id',
             'maker_user', 'maker_display', 'status', 'current_step',
             'submitted_at', 'completed_at', 'created_at', 'updated_at',
-            'steps', 'comments', 'history',
+            'record_summary', 'can_act', 'steps', 'comments', 'history',
         ]
         read_only_fields = fields
+
+    def to_representation(self, instance):
+        self._record = load_record(instance)
+        return super().to_representation(instance)
+
+    def get_record_summary(self, obj) -> str:
+        return str(self._record) if self._record else ''
+
+    def get_can_act(self, obj) -> bool:
+        """Whether the person asking may decide the current step."""
+        from .engine import WorkflowEngine
+        request = self.context.get('request')
+        if request is None or obj.status not in IN_REVIEW or not obj.workflow_rule.is_active:
+            return False
+        return WorkflowEngine(obj.workflow_rule.workflow_code).can_act(request.user, obj, self._record)
 
     def get_maker_display(self, obj):
         return obj.maker_user.get_full_name() or obj.maker_user.username

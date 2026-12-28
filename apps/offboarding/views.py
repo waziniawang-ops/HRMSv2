@@ -124,7 +124,7 @@ class AssetClearanceViewSet(AuditMixin, ModelViewSet):
     def mark_returned(self, request, pk=None):
         asset = self.get_object()
         asset.return_status = AssetClearance.RETURN_RETURNED
-        asset.return_date = timezone.now().date()
+        asset.return_date = timezone.localdate()
         asset.condition_on_return = request.data.get('condition_on_return', AssetClearance.CONDITION_GOOD)
         asset.condition_notes = request.data.get('condition_notes', '')
         asset.cleared_by = request.user
@@ -200,11 +200,11 @@ class FinalSettlementViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         if settlement.status != FinalSettlement.STATUS_APPROVED:
             return Response({'detail': 'Settlement must be approved before marking as paid.'}, status=400)
         settlement.status = FinalSettlement.STATUS_PAID
-        settlement.settlement_date = timezone.now().date()
+        settlement.settlement_date = timezone.localdate()
         settlement.save(update_fields=['status', 'settlement_date'])
         case = settlement.case
         case.settlement_status = OffboardingCase.SETTLEMENT_PAID
-        case.settlement_paid_at = timezone.now().date()
+        case.settlement_paid_at = timezone.localdate()
         case.final_settlement_amount = settlement.total_settlement
         case.save(update_fields=['settlement_status', 'settlement_paid_at', 'final_settlement_amount'])
         return Response(FinalSettlementSerializer(settlement).data)

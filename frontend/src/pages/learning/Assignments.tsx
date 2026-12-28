@@ -25,7 +25,7 @@ interface Employee { id: string; employee_number: string; full_name: string }
 interface Course { id: string; code: string; title: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const ASSIGNMENT_STATUSES = ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE', 'WAIVED']
 
 const emptyForm = { employee: '', course: '', due_date: '', status: 'ASSIGNED' }

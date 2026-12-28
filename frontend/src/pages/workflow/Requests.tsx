@@ -55,6 +55,9 @@ type WFRequest = {
   module_code: string
   object_type: string
   object_id: string
+  record_summary: string
+  /** Whether the current step is waiting for the person signed in. */
+  can_act: boolean
   maker_display: string
   status: string
   current_step: number
@@ -66,8 +69,6 @@ type WFRequest = {
 }
 
 type ActionModal = { type: 'reject' | 'return'; request: WFRequest }
-
-const ACTIONABLE = ['SUBMITTED', 'IN_REVIEW', 'RESUBMITTED']
 
 const STEP_DOT: Record<string, string> = {
   PENDING: 'bg-gray-300',
@@ -304,7 +305,7 @@ export default function WorkflowRequests() {
             className="w-44"
           >
             <option value="">All Modules</option>
-            {['recruitment','onboarding','workforce','succession','performance','learning','core_hr'].map(m => (
+            {['recruitment','onboarding','workforce','succession','performance','learning','core_hr','compensation','benefits','attendance'].map(m => (
               <option key={m} value={m}>{m.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>
             ))}
           </Select>
@@ -355,13 +356,13 @@ export default function WorkflowRequests() {
                         </Td>
                         <Td><span className="font-mono text-xs font-semibold">{r.workflow_code}</span></Td>
                         <Td className="text-sm text-gray-600">{r.module_code}</Td>
-                        <Td className="text-sm text-gray-600">{r.object_type}</Td>
+                        <Td className="text-sm text-gray-600"><span className="block text-xs text-gray-400">{r.object_type}</span>{r.record_summary || '—'}</Td>
                         <Td className="font-medium text-gray-900">{r.maker_display || '—'}</Td>
                         <Td className="text-center font-bold text-orange-600">{r.current_step}</Td>
                         <Td><Badge status={r.status} /></Td>
                         <Td className="text-sm text-gray-500">{fmt(r.created_at)}</Td>
                         <Td onClick={e => e.stopPropagation()}>
-                          {ACTIONABLE.includes(r.status) && (
+                          {r.can_act && (
                             <div className="flex gap-1 flex-wrap">
                               <Button
                                 size="sm"

@@ -21,7 +21,7 @@ type Course = {
   description?: string
 }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const emptyForm = { code: '', title: '', course_type: 'ELEARNING', duration_hours: '', passing_score: '75', is_mandatory: 'false', description: '', status: 'DRAFT' }
 
 export default function Courses() {

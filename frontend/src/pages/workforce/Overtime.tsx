@@ -13,20 +13,28 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Plus, Timer, Pencil, Trash2 } from 'lucide-react'
 import { fmt } from '@/lib/utils'
+import { EmployeeSelect } from '@/components/ui/EmployeeSelect'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
+import { useAuth, useHasRole } from '@/context/AuthContext'
+import { apiError } from '@/lib/apiError'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 
-type OT = { id: string; employee: string; employee_name: string; date: string; hours_requested: string; hours_approved: string; reason: string; status: string }
+type OT = { id: string; employee: string; employee_name: string; date: string; hours_requested: string; hours_approved: string; reason: string; status: string; approval_status: string | null }
 
-const emptyForm = { employee: '', date: '', hours_requested: '', reason: '', status: 'PENDING' }
+const HR = ['HR_MAKER', 'HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN']
+const IN_REVIEW = ['SUBMITTED', 'IN_REVIEW', 'RESUBMITTED']
+const OPEN = ['PENDING']
+const emptyForm = { employee: '', date: '', hours_requested: '', reason: '' }
 
 export default function Overtime() {
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const isHR = useHasRole(...HR)
   const [page, setPage] = useState(1)
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<OT | null>(null)
-  const [employees, setEmployees] = useState<{ id: string; person_display: string; employee_number: string }[]>([])
   const [form, setForm] = useState(emptyForm)
 
   const { data, isLoading } = useQuery({
@@ -38,14 +46,22 @@ export default function Overtime() {
     },
   })
 
-  function loadEmployees() {
-    return api.get('/core/employees/?page_size=100').then(r => setEmployees(r.data.results))
+  // A running approval is decided on the Workflow page, step by step.
+  function actionsFor(r: OT): WorkflowAction[] {
+    if (!OPEN.includes(r.status) || IN_REVIEW.includes(r.approval_status ?? '')) return []
+    const mine = r.employee === user?.employee_id
+    return [
+      ...(mine || isHR ? [{ label: 'Send for approval', action: 'submit_for_approval' }] : []),
+      ...(isHR && !mine && r.status === 'PENDING' ? [{ label: 'Approve', action: 'approve', tone: 'good' as const }] : []),
+    ]
   }
+  const canEdit = (r: OT) =>
+    OPEN.includes(r.status) && !IN_REVIEW.includes(r.approval_status ?? '') && (isHR || r.employee === user?.employee_id)
 
   function openCreate() {
     setEditing(null)
-    setForm(emptyForm)
-    loadEmployees().then(() => setModalOpen(true))
+    setForm({ ...emptyForm, employee: isHR ? '' : user?.employee_id ?? '' })
+    setModalOpen(true)
   }
 
   function openEdit(ot: OT) {
@@ -55,29 +71,37 @@ export default function Overtime() {
       date: ot.date ?? '',
       hours_requested: String(ot.hours_requested),
       reason: ot.reason ?? '',
-      status: ot.status,
     })
-    loadEmployees().then(() => setModalOpen(true))
+    setModalOpen(true)
   }
 
   function closeModal() { setModalOpen(false); setEditing(null); setForm(emptyForm) }
 
   const create = useMutation({
-    mutationFn: (body: object) => api.post('/workforce/overtime/', body),
-    onSuccess: () => { toast.success('OT request submitted'); qc.invalidateQueries({ queryKey: ['overtime'] }); closeModal() },
-    onError: () => toast.error('Failed to submit'),
+    mutationFn: async (body: object) => {
+      const { data: made } = await api.post('/workforce/overtime/', body)
+      await api.post(`/workforce/overtime/${made.id}/submit_for_approval/`).catch(err => {
+        throw new Error(`Saved, but not sent for approval: ${apiError(err, 'please try again from the list')}`)
+      })
+    },
+    onSuccess: () => { toast.success('OT request sent for approval'); qc.invalidateQueries({ queryKey: ['overtime'] }); closeModal() },
+    onError: err => {
+      const saved = err instanceof Error && err.message.startsWith('Saved,')
+      toast.error(saved ? err.message : apiError(err, 'Failed to submit'))
+      if (saved) { qc.invalidateQueries({ queryKey: ['overtime'] }); closeModal() }
+    },
   })
 
   const update = useMutation({
     mutationFn: ({ id, ...body }: typeof emptyForm & { id: string }) => api.patch(`/workforce/overtime/${id}/`, body),
     onSuccess: () => { toast.success('OT request updated'); qc.invalidateQueries({ queryKey: ['overtime'] }); closeModal() },
-    onError: () => toast.error('Failed to update'),
+    onError: err => toast.error(apiError(err, 'Failed to update')),
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/workforce/overtime/${id}/`),
     onSuccess: () => { toast.success('OT request deleted'); qc.invalidateQueries({ queryKey: ['overtime'] }) },
-    onError: () => toast.error('Cannot delete OT request'),
+    onError: err => toast.error(apiError(err, 'Cannot delete OT request')),
   })
 
   function handleSubmit(e: React.FormEvent) {
@@ -119,12 +143,15 @@ export default function Overtime() {
                       <Td>{fmt(ot.date)}</Td>
                       <Td className="font-semibold">{ot.hours_requested}h</Td>
                       <Td className="font-semibold text-green-700">{ot.hours_approved ? `${ot.hours_approved}h` : '—'}</Td>
-                      <Td><Badge status={ot.status} /></Td>
+                      <Td><Badge status={ot.status} />{IN_REVIEW.includes(ot.approval_status ?? '') && <span className="ml-1 text-xs text-gray-400">with approver</span>}{ot.status === 'PENDING' && ot.approval_status === 'RETURNED' && <span className="ml-1 text-xs text-orange-600">returned — please correct</span>}</Td>
                       <Td className="text-gray-500 max-w-xs truncate">{ot.reason || '—'}</Td>
                       <Td>
                         <div className="flex items-center gap-2 justify-end">
+                          <WorkflowActions baseUrl="/workforce/overtime/" id={ot.id} queryKey="overtime" actions={actionsFor(ot)} />
+                          {canEdit(ot) && <>
                           <button onClick={() => openEdit(ot)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" title="Edit"><Pencil size={15} /></button>
                           <button onClick={() => handleDelete(ot)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={15} /></button>
+                          </>}
                         </div>
                       </Td>
                     </Tr>
@@ -139,19 +166,11 @@ export default function Overtime() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? 'Edit OT Request' : 'New Overtime Request'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required disabled={!!editing}>
-            <option value="">Select employee…</option>
-            {employees.map(e => <option key={e.id} value={e.id}>{e.person_display || e.employee_number}</option>)}
-          </Select>
+          <EmployeeSelect value={form.employee} onChange={employee => setForm(f => ({ ...f, employee }))} disabled={!!editing} />
           <div className="grid grid-cols-2 gap-4">
             <DatePicker label="Date" required value={form.date} onChange={v => setForm(f => ({ ...f, date: v }))} />
             <Input label="Hours Requested *" type="number" step="0.5" value={form.hours_requested} onChange={e => setForm(f => ({ ...f, hours_requested: e.target.value }))} required />
           </div>
-          {editing && (
-            <Select label="Status" value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}>
-              {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
-            </Select>
-          )}
           <Textarea label="Reason *" value={form.reason} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} required />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={closeModal}>Cancel</Button>

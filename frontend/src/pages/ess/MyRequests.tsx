@@ -4,14 +4,16 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { Card } from '@/components/ui/Card'
 import { Table, Thead, Tbody, Th, Td, Tr } from '@/components/ui/Table'
 import { Button } from '@/components/ui/Button'
+import { WorkflowActions } from '@/components/ui/WorkflowActions'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Plus, Search, Send } from 'lucide-react'
+import { Plus, Send } from 'lucide-react'
 import { fmt } from '@/lib/utils'
+import { apiError } from '@/lib/apiError'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 
@@ -27,7 +29,7 @@ export default function MyRequests() {
 
   const { data, isLoading } = useQuery({
     queryKey: ['ess-my-requests', page],
-    queryFn: () => api.get(`/ess/ess-requests/my_requests/`).then(r => r.data),
+    queryFn: () => api.get(`/ess/ess-requests/my_requests/?page=${page}`).then(r => r.data),
   })
 
   function openCreate() {
@@ -37,9 +39,13 @@ export default function MyRequests() {
   }
 
   const create = useMutation({
-    mutationFn: (body: object) => api.post('/ess/ess-requests/', body),
+    // "Submit" sends the request to HR; saving alone would leave it a draft nobody acts on.
+    mutationFn: async (body: object) => {
+      const { data: made } = await api.post('/ess/ess-requests/', body)
+      await api.post(`/ess/ess-requests/${made.id}/submit/`)
+    },
     onSuccess: () => { toast.success('Request submitted'); qc.invalidateQueries({ queryKey: ['ess-my-requests'] }); setModalOpen(false) },
-    onError: () => toast.error('Failed to submit request'),
+    onError: err => { toast.error(apiError(err, 'Failed to submit request')); qc.invalidateQueries({ queryKey: ['ess-my-requests'] }) },
   })
 
   return (
@@ -54,7 +60,7 @@ export default function MyRequests() {
           ) : (
             <>
               <Table>
-                <Thead><tr><Th>Subject</Th><Th>Type</Th><Th>Status</Th><Th>Submitted</Th></tr></Thead>
+                <Thead><tr><Th>Subject</Th><Th>Type</Th><Th>Status</Th><Th>Submitted</Th><Th></Th></tr></Thead>
                 <Tbody>
                   {data.results.map((r: ESS) => (
                     <Tr key={r.id}>
@@ -62,6 +68,7 @@ export default function MyRequests() {
                       <Td>{r.request_type_display}</Td>
                       <Td><Badge status={r.status} /></Td>
                       <Td>{fmt(r.created_at)}</Td>
+                      <Td>{r.status === 'DRAFT' && <WorkflowActions baseUrl="/ess/ess-requests/" id={r.id} queryKey="ess-my-requests" actions={[{ label: 'Submit', action: 'submit' }]} />}</Td>
                     </Tr>
                   ))}
                 </Tbody>

@@ -208,7 +208,7 @@ def _account_snapshot(user):
 
 
 class UserListView(generics.ListCreateAPIView):
-    queryset = CustomUser.objects.prefetch_related('roles').all().order_by('username')
+    queryset = CustomUser.objects.select_related('person__employee').prefetch_related('roles').order_by('username')
     permission_classes = [IsHRAdmin]
     filterset_fields = ['user_type', 'role', 'is_active']
     search_fields = ['username', 'email', 'first_name', 'last_name']

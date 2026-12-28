@@ -2,19 +2,19 @@ import datetime
 from django.utils import timezone
 from rest_framework import generics, status, permissions
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import (
-    IsHRMaker, IsHRChecker, IsRecruiter, IsInternalUser, IsApplicant, IsInterviewer,
+    IsHRMaker, IsHRChecker, IsRecruiter, IsInternalUser, IsApplicant,
     IsFinanceChecker, IsHiringManager,
 )
 from apps.audit.utils import log_action
 from apps.accounts.guards import FrozenRecordMixin
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.models import WorkflowRequest
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.workflow.actions import approve_record, reject_record, submit_record
+from .approvals import advance_posting
 from .models import (
     JobRequisition, JobPosting, Applicant, ApplicantProfile,
     Application, Interview, InterviewFeedback, Offer, ApplicantDocument,
@@ -29,26 +29,6 @@ from .serializers import (
 
 # ── Automation helpers ────────────────────────────────────────────────────────
 
-def _advance_posting(application, new_status):
-    """Push the parent job posting to a new status if it hasn't passed it already."""
-    STATUS_ORDER = [
-        JobPosting.STATUS_DRAFT, JobPosting.STATUS_POSTED,
-        JobPosting.STATUS_SCREENING, JobPosting.STATUS_INTERVIEW,
-        JobPosting.STATUS_OFFER_DRAFT, JobPosting.STATUS_OFFER_SUBMITTED,
-        JobPosting.STATUS_OFFER_APPROVED, JobPosting.STATUS_OFFER_ACCEPTED,
-        JobPosting.STATUS_ONBOARDING_STARTED, JobPosting.STATUS_CLOSED,
-    ]
-    posting = application.job_posting
-    try:
-        current_idx = STATUS_ORDER.index(posting.status)
-        target_idx = STATUS_ORDER.index(new_status)
-    except ValueError:
-        return
-    if target_idx > current_idx:
-        posting.status = new_status
-        posting.save(update_fields=['status'])
-
-
 def _check_all_interviews_complete(application):
     """
     If all non-cancelled interviews for this application are completed,
@@ -60,7 +40,7 @@ def _check_all_interviews_complete(application):
     if not remaining.exists():
         application.stage = Application.STATUS_INTERVIEW_COMPLETED
         application.save(update_fields=['stage'])
-        _advance_posting(application, JobPosting.STATUS_INTERVIEW)
+        advance_posting(application, JobPosting.STATUS_INTERVIEW)
 
 
 def _create_onboarding_case(offer):
@@ -110,10 +90,15 @@ def _create_onboarding_case(offer):
     return case
 
 
+def sees_all_interviews(user):
+    return user.has_role('RECRUITER', 'HR_MAKER', 'HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
+
+
 # ── ViewSets ──────────────────────────────────────────────────────────────────
 
 class JobRequisitionViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
-    editable_statuses = ('DRAFT',)
+    # A rejected requisition can be corrected and submitted again.
+    editable_statuses = ('DRAFT', 'REJECTED')
     queryset = JobRequisition.objects.select_related(
         'position', 'requested_by'
     ).order_by('-created_at')
@@ -132,60 +117,19 @@ class JobRequisitionViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
     def submit(self, request, pk=None):
         req = self.get_object()
-        if req.status != JobRequisition.STATUS_DRAFT:
-            return Response({'detail': 'Only draft requisitions can be submitted.'}, status=400)
+        if req.status not in [JobRequisition.STATUS_DRAFT, JobRequisition.STATUS_REJECTED]:
+            return Response({'detail': 'Only draft or rejected requisitions can be submitted.'}, status=400)
         if req.position.status not in ['APPROVED', 'VACANT']:
             return Response({'detail': 'Position must be approved or vacant before creating a requisition.'}, status=400)
-        engine = WorkflowEngine('RECRUITMENT_REQUISITION_APPROVAL')
-        if not req.workflow_request:
-            wf_req = engine.create_request(request.user, 'JobRequisition', req.id)
-            req.workflow_request = wf_req
-            req.save()
-        wf_req = engine.submit(request, req.workflow_request)
-        req.status = JobRequisition.STATUS_SUBMITTED
-        req.save()
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'RECRUITMENT_REQUISITION_APPROVAL', req)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def approve(self, request, pk=None):
         req = self.get_object()
-        if not req.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('RECRUITMENT_REQUISITION_APPROVAL')
-        wf_req = engine.approve(request, req.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            req.status = JobRequisition.STATUS_APPROVED
-            req.save()
-            # AUTO: create a draft job posting so the recruiter only needs to fill details
-            position = req.position
-            JobPosting.objects.create(
-                requisition=req,
-                title=position.title,
-                description=(
-                    f"Position: {position.title}\n"
-                    f"Department: {getattr(position.org_unit, 'name', '')}\n\n"
-                    f"Justification: {req.justification}\n\n"
-                    "Please update this description with full job details before publishing."
-                ),
-                requirements='',
-                responsibilities='',
-                visibility=JobPosting.VISIBILITY_BOTH,
-                status=JobPosting.STATUS_DRAFT,
-                closing_date=req.target_start_date,
-                created_by=request.user,
-            )
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'RECRUITMENT_REQUISITION_APPROVAL', req)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def reject(self, request, pk=None):
         req = self.get_object()
-        if not req.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('RECRUITMENT_REQUISITION_APPROVAL')
-        wf_req = engine.reject(request, req.workflow_request, request.data.get('comment', ''))
-        req.status = JobRequisition.STATUS_REJECTED
-        req.save()
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'RECRUITMENT_REQUISITION_APPROVAL', req)
 
 
 class JobPostingViewSet(AuditMixin, ModelViewSet):
@@ -210,40 +154,19 @@ class JobPostingViewSet(AuditMixin, ModelViewSet):
             return Response({'detail': 'Only draft postings can be submitted.'}, status=400)
         if posting.requisition.status != JobRequisition.STATUS_APPROVED:
             return Response({'detail': 'Requisition must be approved before posting.'}, status=400)
-        engine = WorkflowEngine('JOB_POSTING_APPROVAL')
-        if not posting.workflow_request:
-            wf_req = engine.create_request(request.user, 'JobPosting', posting.id)
-            posting.workflow_request = wf_req
-            posting.save()
-        wf_req = engine.submit(request, posting.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'JOB_POSTING_APPROVAL', posting)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def approve_and_publish(self, request, pk=None):
         posting = self.get_object()
-        if not posting.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('JOB_POSTING_APPROVAL')
-        wf_req = engine.approve(request, posting.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            posting.status = JobPosting.STATUS_POSTED
-            if not posting.opening_date:
-                posting.opening_date = timezone.localdate()
-            posting.save()
-            log_action(request, 'PUBLISH', 'JobPosting', str(posting.id), module='recruitment')
+        decided = approve_record(request, 'JOB_POSTING_APPROVAL', posting)
+        if decided.status_code != 200:
+            return decided
+        posting.refresh_from_db()
         return Response(JobPostingSerializer(posting, context={'request': request}).data)
-
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def reject(self, request, pk=None):
         posting = self.get_object()
-        if not posting.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('JOB_POSTING_APPROVAL')
-        wf_req = engine.reject(request, posting.workflow_request, request.data.get('comment', ''))
-        # Still a draft: it can be corrected and sent for approval again.
-        posting.workflow_request = None
-        posting.save(update_fields=['workflow_request'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'JOB_POSTING_APPROVAL', posting)
 
 
 class PublicJobListView(generics.ListAPIView):
@@ -340,7 +263,7 @@ class ApplicationViewSet(AuditMixin, ModelViewSet):
             return Response({'detail': 'Application is not in a shortlistable stage.'}, status=400)
 
         # AUTO: advance posting to SCREENING
-        _advance_posting(app, JobPosting.STATUS_SCREENING)
+        advance_posting(app, JobPosting.STATUS_SCREENING)
 
         # AUTO: create first-round interview scheduled 7 days from now
         interview = Interview.objects.create(
@@ -382,38 +305,45 @@ class ApplicationViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('APPLICANT_SHORTLIST_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Application', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'APPLICANT_SHORTLIST_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('APPLICANT_SHORTLIST_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'APPLICANT_SHORTLIST_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('APPLICANT_SHORTLIST_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'APPLICANT_SHORTLIST_APPROVAL', obj)
 
 
 class InterviewViewSet(AuditMixin, ModelViewSet):
-    queryset = Interview.objects.select_related('application', 'created_by').order_by('-scheduled_at')
+    queryset = Interview.objects.select_related(
+        'application__applicant', 'application__job_posting', 'created_by'
+    ).prefetch_related('panel', 'feedbacks__interviewer').order_by('-scheduled_at')
     serializer_class = InterviewSerializer
     permission_classes = [IsRecruiter]
     filterset_fields = ['status', 'interview_type', 'application']
+
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [IsInternalUser()]  # limited to their own interviews by get_queryset
+        return super().get_permissions()
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if sees_all_interviews(self.request.user):
+            return qs
+        # Not a join on panel: that would hide the other panel members.
+        return qs.filter(pk__in=self.request.user.panel_interviews.values('pk'))
+
+    @action(detail=False, methods=['get'])
+    def panel_candidates(self, request):
+        """Staff who can be put on an interview panel."""
+        from apps.accounts.models import CustomUser
+        staff = CustomUser.objects.filter(
+            is_active=True, user_type=CustomUser.USER_TYPE_INTERNAL,
+        ).order_by('first_name', 'last_name', 'username')
+        return Response([{'id': str(u.id), 'name': u.get_full_name() or u.username} for u in staff])
 
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def complete(self, request, pk=None):
@@ -429,31 +359,15 @@ class InterviewViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('INTERVIEW_SCHEDULE_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Interview', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'INTERVIEW_SCHEDULE_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('INTERVIEW_SCHEDULE_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'INTERVIEW_SCHEDULE_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsRecruiter])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('INTERVIEW_SCHEDULE_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'INTERVIEW_SCHEDULE_APPROVAL', obj)
 
 
 class InterviewFeedbackViewSet(AuditMixin, ModelViewSet):
@@ -462,11 +376,21 @@ class InterviewFeedbackViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['interview', 'recommendation']
 
     def get_permissions(self):
-        if self.action in ['list', 'retrieve']:
-            return [IsRecruiter()]
-        return [IsInterviewer()]
+        # Being on the panel is what matters, whatever the person's role.
+        return [IsInternalUser()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        return qs if sees_all_interviews(user) else qs.filter(interviewer=user)
 
     def perform_create(self, serializer):
+        interview = serializer.validated_data['interview']
+        user = self.request.user
+        if not interview.panel.filter(pk=user.pk).exists() and not user.has_role('HR_ADMIN', 'SYSTEM_ADMIN'):
+            raise PermissionDenied('Only members of the interview panel can give feedback.')
+        if interview.feedbacks.filter(interviewer=user).exists():
+            raise ValidationError({'detail': 'You have already given feedback on this interview.'})
         feedback = serializer.save()
         # Lock immediately so feedback cannot be edited after submission
         feedback.is_locked = True
@@ -524,45 +448,15 @@ class OfferViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         offer = self.get_object()
         if offer.status != Offer.STATUS_DRAFT:
             return Response({'detail': 'Only draft offers can be submitted.'}, status=400)
-        engine = WorkflowEngine('OFFER_APPROVAL')
-        if not offer.workflow_request:
-            wf_req = engine.create_request(request.user, 'Offer', offer.id)
-            offer.workflow_request = wf_req
-            offer.save()
-        wf_req = engine.submit(request, offer.workflow_request)
-        offer.status = Offer.STATUS_SUBMITTED
-        offer.save()
-        # AUTO: advance posting status
-        _advance_posting(offer.application, JobPosting.STATUS_OFFER_SUBMITTED)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'OFFER_APPROVAL', offer)
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         offer = self.get_object()
-        if not offer.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('OFFER_APPROVAL')
-        wf_req = engine.approve(request, offer.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            offer.status = Offer.STATUS_APPROVED
-            offer.save()
-            # AUTO: advance posting status
-            _advance_posting(offer.application, JobPosting.STATUS_OFFER_APPROVED)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'OFFER_APPROVAL', offer)
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
         offer = self.get_object()
-        if not offer.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('OFFER_APPROVAL')
-        wf_req = engine.reject(request, offer.workflow_request, request.data.get('comment', ''))
-        # Back to draft so the recruiter can correct it and send it again.
-        offer.status = Offer.STATUS_DRAFT
-        offer.workflow_request = None
-        offer.save()
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return reject_record(request, 'OFFER_APPROVAL', offer)
     @action(detail=True, methods=['post'])
     def accept(self, request, pk=None):
         offer = self.get_object()
@@ -581,7 +475,7 @@ class OfferViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
                    extra={'recorded_by_staff': not request.user.is_applicant_user})
 
         # AUTO: advance posting and create onboarding case
-        _advance_posting(application, JobPosting.STATUS_ONBOARDING_STARTED)
+        advance_posting(application, JobPosting.STATUS_ONBOARDING_STARTED)
         onboarding_case = _create_onboarding_case(offer)
 
         return Response({

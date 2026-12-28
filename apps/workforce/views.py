@@ -7,10 +7,9 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRMaker, IsHRChecker, IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
-from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_during_workflow, forbid_own_record
 from apps.core_hr.leavers import deactivate_login
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -97,51 +96,55 @@ class LeaveTypeViewSet(AuditMixin, ModelViewSet):
     permission_classes = [IsHRStaff]
     filterset_fields = ['is_paid', 'is_active']
 
+    def get_permissions(self):
+        # Staff pick a leave type when they ask for leave.
+        if self.action in ['list', 'retrieve']:
+            return [IsInternalUser()]
+        return super().get_permissions()
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs if self.request.user.is_hr_staff else qs.filter(is_active=True)
+
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('LEAVE_TYPE_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'LeaveType', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'LEAVE_TYPE_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('LEAVE_TYPE_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'LEAVE_TYPE_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('LEAVE_TYPE_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'LEAVE_TYPE_APPROVAL', obj)
 
 
-class LeaveBalanceViewSet(AuditMixin, ModelViewSet):
-    queryset = LeaveBalance.objects.select_related('employee__person', 'leave_type').all()
+class LeaveBalanceViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    team_access = 'read'
+    queryset = LeaveBalance.objects.select_related(
+        'employee__person', 'leave_type'
+    ).order_by('-year', 'leave_type__name')
     serializer_class = LeaveBalanceSerializer
     permission_classes = [IsHRStaff]
     filterset_fields = ['employee', 'leave_type', 'year']
 
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve', 'my_balances']:
+            return [IsInternalUser()]
+        return super().get_permissions()
+
     @action(detail=False, methods=['get'])
     def my_balances(self, request):
         from apps.core_hr.models import Employee
-        current_year = timezone.now().year
+        current_year = timezone.localdate().year
         try:
             employee = Employee.objects.get(person__user=request.user)
         except Employee.DoesNotExist:
             return Response({'detail': 'No employee record found.'}, status=404)
-        balances = LeaveBalance.objects.filter(employee=employee, year=current_year)
+        balances = LeaveBalance.objects.filter(
+            employee=employee, year=current_year
+        ).select_related('leave_type').order_by('leave_type__name')
         return Response(LeaveBalanceSerializer(balances, many=True).data)
 
 
@@ -150,7 +153,7 @@ class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelV
     # Managers are the first approval step, so they see their team's requests.
     team_access = 'read'
     queryset = LeaveRequest.objects.select_related(
-        'employee__person', 'leave_type', 'reviewed_by'
+        'employee__person', 'leave_type', 'reviewed_by', 'workflow_request'
     ).order_by('-created_at')
     serializer_class = LeaveRequestSerializer
     permission_classes = [IsInternalUser]
@@ -162,6 +165,7 @@ class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelV
         if leave.status != LeaveRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
         forbid_own_record(request.user, leave.employee)
+        forbid_during_workflow(leave)
         leave.status = LeaveRequest.STATUS_APPROVED
         leave.reviewed_by = request.user
         leave.reviewed_at = timezone.now()
@@ -175,6 +179,7 @@ class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelV
         leave = self.get_object()
         if leave.status not in [LeaveRequest.STATUS_PENDING, LeaveRequest.STATUS_DRAFT]:
             return Response({'detail': 'Cannot reject this request.'}, status=400)
+        forbid_during_workflow(leave)
         leave.status = LeaveRequest.STATUS_REJECTED
         leave.reviewed_by = request.user
         leave.reviewed_at = timezone.now()
@@ -188,58 +193,28 @@ class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelV
         leave = self.get_object()
         if leave.status != LeaveRequest.STATUS_DRAFT:
             return Response({'detail': 'Only draft requests can be submitted.'}, status=400)
-        leave.status = LeaveRequest.STATUS_PENDING
-        leave.save()
+        submit_record(request, 'LEAVE_REQUEST_APPROVAL', leave)
         return Response(LeaveRequestSerializer(leave).data)
 
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('LEAVE_REQUEST_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'LeaveRequest', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        obj.status = LeaveRequest.STATUS_PENDING
-        obj.save(update_fields=['status'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'LEAVE_REQUEST_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('LEAVE_REQUEST_APPROVAL')
-        from apps.workflow.models import WorkflowRequest
-        forbid_own_record(request.user, obj.employee)
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = LeaveRequest.STATUS_APPROVED
-            obj.reviewed_by = request.user
-            obj.reviewed_at = timezone.now()
-            obj.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'LEAVE_REQUEST_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('LEAVE_REQUEST_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        obj.status = LeaveRequest.STATUS_REJECTED
-        obj.reviewed_by = request.user
-        obj.reviewed_at = timezone.now()
-        obj.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'LEAVE_REQUEST_APPROVAL', obj)
 
 
 class OvertimeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
     editable_statuses = ('PENDING',)
     # Managers are the first approval step, so they see their team's requests.
     team_access = 'read'
-    queryset = OvertimeRequest.objects.select_related('employee__person').order_by('-date')
+    queryset = OvertimeRequest.objects.select_related('employee__person', 'workflow_request').order_by('-date')
     serializer_class = OvertimeRequestSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['status', 'employee', 'date']
@@ -250,6 +225,7 @@ class OvertimeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, Mod
         if ot.status != OvertimeRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
         forbid_own_record(request.user, ot.employee)
+        forbid_during_workflow(ot)
         hours_approved = request.data.get('hours_approved', ot.hours_requested)
         ot.status = OvertimeRequest.STATUS_APPROVED
         ot.hours_approved = hours_approved
@@ -262,41 +238,15 @@ class OvertimeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, Mod
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('OVERTIME_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'OvertimeRequest', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'OVERTIME_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('OVERTIME_APPROVAL')
-        from apps.workflow.models import WorkflowRequest
-        forbid_own_record(request.user, obj.employee)
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = OvertimeRequest.STATUS_APPROVED
-            obj.approved_by = request.user
-            obj.approved_at = timezone.now()
-            obj.hours_approved = obj.hours_requested
-            obj.save(update_fields=['status', 'approved_by', 'approved_at', 'hours_approved'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'OVERTIME_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('OVERTIME_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        obj.status = OvertimeRequest.STATUS_REJECTED
-        obj.save(update_fields=['status'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'OVERTIME_APPROVAL', obj)
 
 
 class RosterViewSet(AuditMixin, ModelViewSet):
@@ -320,6 +270,7 @@ class TransferViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         transfer = self.get_object()
         if transfer.status != Transfer.STATUS_PENDING:
             return Response({'detail': 'Only pending transfers can be approved.'}, status=400)
+        forbid_during_workflow(transfer)
         transfer.status = Transfer.STATUS_APPROVED
         transfer.approved_by = request.user
         transfer.approved_at = timezone.now()
@@ -330,40 +281,15 @@ class TransferViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('TRANSFER_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'Transfer', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'TRANSFER_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TRANSFER_APPROVAL')
-        from apps.workflow.models import WorkflowRequest
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = Transfer.STATUS_APPROVED
-            obj.approved_by = request.user
-            obj.approved_at = timezone.now()
-            obj.save(update_fields=['status', 'approved_by', 'approved_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'TRANSFER_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('TRANSFER_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        obj.status = Transfer.STATUS_REJECTED
-        obj.save(update_fields=['status'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return reject_record(request, 'TRANSFER_APPROVAL', obj)
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def complete(self, request, pk=None):
         from apps.core_hr.models import Employee

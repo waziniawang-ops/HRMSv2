@@ -89,11 +89,12 @@ class LoginSerializer(serializers.Serializer):
 class UserSerializer(serializers.ModelSerializer):
     roles = serializers.SerializerMethodField()
     enabled_modules = serializers.SerializerMethodField()
+    employee_id = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
         fields = [
-            'id', 'username', 'email', 'first_name', 'last_name',
+            'id', 'employee_id', 'username', 'email', 'first_name', 'last_name',
             'user_type', 'role', 'roles', 'phone', 'is_active',
             'is_email_verified', 'date_joined', 'last_login', 'enabled_modules',
         ]
@@ -110,6 +111,11 @@ class UserSerializer(serializers.ModelSerializer):
         if obj.role:
             codes.add(obj.role)
         return sorted(codes)
+
+    def get_employee_id(self, obj) -> str | None:
+        """The employee record this login belongs to, if any."""
+        employee = getattr(getattr(obj, 'person', None), 'employee', None)
+        return str(employee.pk) if employee else None
 
     def get_enabled_modules(self, obj) -> list[str] | None:
         """Deployment-level, from settings.ENABLED_MODULES (set by tenant-admin).

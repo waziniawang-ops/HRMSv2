@@ -4,6 +4,8 @@ import api from '@/lib/api'
 
 export interface User {
   id: string
+  /** The employee record this login belongs to, if any. */
+  employee_id?: string | null
   username: string
   email: string
   first_name: string

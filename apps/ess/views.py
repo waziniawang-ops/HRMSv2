@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
@@ -9,6 +10,7 @@ from apps.accounts.permissions import IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
 from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
 
+from .profile_changes import CHANGEABLE_FIELDS, apply_change, current_value
 from .models import ESSRequestType, ESSRequest, ProfileChangeRequest, ManagerDelegation
 from .serializers import (
     ESSRequestTypeSerializer, ESSRequestSerializer,
@@ -82,9 +84,8 @@ class ESSRequestViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
             employee = request.user.person.employee
         except Exception:
             return Response({'detail': 'No employee profile found for this user.'}, status=404)
-        qs = ESSRequest.objects.filter(employee=employee).order_by('-created_at')
-        serializer = ESSRequestSerializer(qs, many=True)
-        return Response(serializer.data)
+        rows = self.paginate_queryset(self.queryset.filter(employee=employee))
+        return self.get_paginated_response(self.get_serializer(rows, many=True).data)
 
 
 class ProfileChangeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
@@ -96,9 +97,18 @@ class ProfileChangeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin
     filterset_fields = ['status', 'employee', 'field_name']
 
     def get_permissions(self):
-        if self.action in ['list', 'retrieve', 'create']:
+        if self.action in ['list', 'retrieve', 'create', 'fields']:
             return [IsInternalUser()]
         return [IsHRStaff()]
+
+    @action(detail=False, methods=['get'])
+    def fields(self, request):
+        """What can be changed this way, with the caller's current values."""
+        person = getattr(request.user, 'person', None)
+        return Response([
+            {'name': name, 'label': label, 'current': current_value(person, name) if person else ''}
+            for name, label in CHANGEABLE_FIELDS.items()
+        ])
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def approve(self, request, pk=None):
@@ -106,11 +116,15 @@ class ProfileChangeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin
         if obj.status != ProfileChangeRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
         forbid_own_record(request.user, obj.employee)
-        obj.status = ProfileChangeRequest.STATUS_APPROVED
-        obj.reviewed_by = request.user
-        obj.review_notes = request.data.get('review_notes', '')
-        obj.save(update_fields=['status', 'reviewed_by', 'review_notes', 'updated_at'])
-        log_action(request, 'APPROVE', 'ProfileChangeRequest', str(obj.id), module='ess')
+        with transaction.atomic():
+            before, after = apply_change(obj)
+            obj.status = ProfileChangeRequest.STATUS_APPROVED
+            obj.reviewed_by = request.user
+            obj.review_notes = request.data.get('review_notes', '')
+            obj.save(update_fields=['status', 'reviewed_by', 'review_notes', 'updated_at'])
+            log_action(request, 'APPROVE', 'ProfileChangeRequest', str(obj.id), module='ess',
+                       before_json={obj.field_name: before}, after_json={obj.field_name: after},
+                       extra={'person': str(obj.employee.person_id)})
         return Response(ProfileChangeRequestSerializer(obj).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])

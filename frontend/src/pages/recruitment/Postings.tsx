@@ -36,7 +36,7 @@ interface Posting {
 interface Requisition { id: string; requisition_number: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const VISIBILITY_OPTIONS = ['INTERNAL', 'EXTERNAL', 'BOTH']
 // Statuses in which the job is still being filled, so it can be closed by hand.
 const LIVE = ['POSTED', 'SCREENING', 'INTERVIEW', 'OFFER_DRAFT', 'OFFER_SUBMITTED', 'OFFER_APPROVED', 'OFFER_ACCEPTED', 'ONBOARDING_STARTED', 'SUSPENDED']

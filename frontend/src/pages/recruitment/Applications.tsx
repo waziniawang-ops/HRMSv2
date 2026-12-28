@@ -31,7 +31,7 @@ interface Posting { id: string; title: string }
 interface Applicant { id: string; full_name: string; email: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const APPLICATION_STAGES = [
   'APPLIED', 'UNDER_REVIEW', 'SHORTLISTED', 'INTERVIEW_SCHEDULED',
   'INTERVIEW_COMPLETED', 'OFFERED', 'OFFER_ACCEPTED', 'ONBOARDING',

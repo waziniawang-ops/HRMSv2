@@ -442,6 +442,30 @@ WORKFLOW_RULES = [
         'maker_cannot_approve': True,
     },
     {
+        'workflow_code': 'EMPLOYMENT_CONTRACT_APPROVAL',
+        'module_code': 'core_hr',
+        'applies_to': 'EmploymentContract',
+        'description': 'Employment contract — checked by HR, then signed off by HR Admin.',
+        'steps': [
+            {'step': 1, 'role': 'HR_CHECKER', 'sla_hours': 24},
+            {'step': 2, 'role': 'HR_ADMIN',   'sla_hours': 48},
+        ],
+        'segregation_of_duties': True,
+        'maker_cannot_approve': True,
+    },
+    {
+        'workflow_code': 'BENEFIT_ENROLLMENT_APPROVAL',
+        'module_code': 'benefits',
+        'applies_to': 'BenefitEnrollment',
+        'description': 'Benefit enrolment — checked by HR, then signed off by HR Admin.',
+        'steps': [
+            {'step': 1, 'role': 'HR_CHECKER', 'sla_hours': 24},
+            {'step': 2, 'role': 'HR_ADMIN',   'sla_hours': 48},
+        ],
+        'segregation_of_duties': True,
+        'maker_cannot_approve': True,
+    },
+    {
         'workflow_code': 'COMPENSATION_PACKAGE_APPROVAL',
         'module_code': 'compensation',
         'applies_to': 'EmployeePackage',

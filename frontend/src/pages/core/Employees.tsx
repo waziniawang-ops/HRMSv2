@@ -55,7 +55,7 @@ interface Grade { id: string; grade_code: string; grade_name: string }
 interface Position { id: string; position_code: string; title: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const STATUSES = ['PROBATION', 'ACTIVE', 'SUSPENDED', 'TERMINATED', 'RESIGNED', 'RETIRED']
 const GENDERS = ['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY']
 

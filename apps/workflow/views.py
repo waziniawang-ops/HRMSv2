@@ -11,6 +11,7 @@ from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsSystemAdmin, IsHRStaff, IsInternalUser
 from .engine import WorkflowEngine
 from .models import WorkflowRule, WorkflowRequest, WorkflowComment, WorkflowAttachment, WorkflowActor
+from .outcomes import manager_step_q
 from .serializers import (
     WorkflowRuleSerializer, WorkflowRequestSerializer,
     WorkflowCommentSerializer, WorkflowActionSerializer, WorkflowRejectSerializer,
@@ -20,12 +21,13 @@ from .serializers import (
 
 def visible_requests(user):
     """HR sees every request; anyone else the ones they raised, were added to,
-    or hold an approver role for."""
+    hold an approver role for, or approve as someone's line manager."""
     qs = WorkflowRequest.objects.select_related('workflow_rule', 'maker_user')
     if user.is_hr_staff:
         return qs
     return qs.filter(
-        Q(maker_user=user) | Q(actors__user=user) | Q(steps__approver_role__in=user.role_codes)
+        Q(maker_user=user) | Q(actors__user=user)
+        | Q(steps__approver_role__in=set(user.role_codes) - {'MANAGER'}) | manager_step_q(user)
     ).distinct()
 
 
@@ -69,7 +71,7 @@ class WorkflowSubmitView(APIView):
             raise PermissionDenied('Only the person who raised this request can submit it.')
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.submit(request, wf_request)
-        return Response(WorkflowRequestSerializer(wf_request).data)
+        return Response(WorkflowRequestSerializer(wf_request, context={'request': request}).data)
 
 
 class WorkflowApproveView(APIView):
@@ -81,7 +83,7 @@ class WorkflowApproveView(APIView):
         wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.approve(request, wf_request, serializer.validated_data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_request).data)
+        return Response(WorkflowRequestSerializer(wf_request, context={'request': request}).data)
 
 
 class WorkflowRejectView(APIView):
@@ -93,7 +95,7 @@ class WorkflowRejectView(APIView):
         wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.reject(request, wf_request, serializer.validated_data['comment'])
-        return Response(WorkflowRequestSerializer(wf_request).data)
+        return Response(WorkflowRequestSerializer(wf_request, context={'request': request}).data)
 
 
 class WorkflowReturnView(APIView):
@@ -105,7 +107,7 @@ class WorkflowReturnView(APIView):
         wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.return_for_amendment(request, wf_request, serializer.validated_data['comment'])
-        return Response(WorkflowRequestSerializer(wf_request).data)
+        return Response(WorkflowRequestSerializer(wf_request, context={'request': request}).data)
 
 
 class WorkflowAddCommentView(generics.CreateAPIView):

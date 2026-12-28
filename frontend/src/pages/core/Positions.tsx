@@ -38,7 +38,7 @@ interface Job { id: string; job_code: string; job_title: string }
 interface CostCenter { id: string; code: string; name: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const POSITION_STATUSES = ['DRAFT', 'APPROVED', 'VACANT', 'OCCUPIED', 'FROZEN', 'CLOSED']
 
 const emptyForm = {

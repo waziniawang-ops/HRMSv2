@@ -41,7 +41,7 @@ interface Position { id: string; title: string; position_code: string }
 interface Grade { id: string; grade_code: string; grade_name: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const OFFER_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'SENT', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'REVOKED']
 const EMP_TYPES = ['PERMANENT', 'CONTRACT', 'PART_TIME', 'INTERNSHIP', 'FREELANCE']
 

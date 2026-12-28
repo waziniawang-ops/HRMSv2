@@ -36,7 +36,7 @@ interface Requisition {
 interface Position { id: string; position_code: string; title: string }
 interface ApiList<T> { count: number; results: T[] }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const HIRING_REASONS = ['REPLACEMENT', 'EXPANSION', 'SUCCESSION_GAP', 'NEW_ROLE']
 const REQ_STATUSES = ['DRAFT', 'SUBMITTED', 'CHECKED', 'APPROVED', 'REJECTED', 'CANCELLED']
 
@@ -122,7 +122,7 @@ export default function Requisitions() {
   }
 
   function actionsFor(r: Requisition): WorkflowAction[] {
-    if (r.status === 'DRAFT' && canEdit) return [{ label: 'Submit', action: 'submit' }]
+    if (['DRAFT', 'REJECTED'].includes(r.status) && canEdit) return [{ label: 'Submit', action: 'submit' }]
     if (r.status === 'SUBMITTED' && canApprove) return [
       { label: 'Approve', action: 'approve', tone: 'good' },
       { label: 'Reject', action: 'reject', tone: 'bad', reasonField: 'comment' },
@@ -184,7 +184,7 @@ export default function Requisitions() {
                       <Td>
                         <div className="flex items-center gap-2 justify-end">
                           <WorkflowActions baseUrl="/recruitment/requisitions/" id={r.id} queryKey="requisitions" actions={actionsFor(r)} />
-                          {canEdit && r.status === 'DRAFT' && <>
+                          {canEdit && ['DRAFT', 'REJECTED'].includes(r.status) && <>
                           <button onClick={() => openEdit(r)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" title="Edit"><Pencil size={15} /></button>
                           <button onClick={() => handleDelete(r)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={15} /></button>
                           </>}

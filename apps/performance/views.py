@@ -9,11 +9,10 @@ from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsHRPerformance, IsInternalUser
 from apps.audit.utils import log_action
 from apps.accounts.guards import (
-    FrozenRecordMixin, OwnRecordsMixin, employee_belongs_to, employee_managed_by, forbid_own_record,
+    FrozenRecordMixin, OwnRecordsMixin, employee_belongs_to, employee_managed_by, forbid_during_workflow,
+    forbid_own_record,
 )
-from apps.workflow.engine import WorkflowEngine
-from apps.workflow.models import WorkflowRequest
-from apps.workflow.serializers import WorkflowRequestSerializer
+from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import (
     PerformanceCycle, CompetencyModel, Competency, GoalPlan, Goal, GoalProgress,
     ReviewForm, ReviewRating, CalibrationSession, CalibratedRating,
@@ -58,31 +57,15 @@ class PerformanceCycleViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('PERFORMANCE_CYCLE_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'PerformanceCycle', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'PERFORMANCE_CYCLE_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('PERFORMANCE_CYCLE_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'PERFORMANCE_CYCLE_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('PERFORMANCE_CYCLE_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'PERFORMANCE_CYCLE_APPROVAL', obj)
 
 
 class CompetencyModelViewSet(AuditMixin, ModelViewSet):
@@ -135,6 +118,7 @@ class GoalPlanViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewS
         if plan.status not in [GoalPlan.STATUS_SUBMITTED, GoalPlan.STATUS_MANAGER_APPROVED]:
             return Response({'detail': 'Plan not ready for approval.'}, status=400)
         forbid_own_record(request.user, plan.employee)
+        forbid_during_workflow(plan)
         plan.status = GoalPlan.STATUS_HR_APPROVED
         plan.approved_by = request.user
         plan.approved_at = timezone.now()
@@ -145,37 +129,15 @@ class GoalPlanViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewS
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('GOAL_PLAN_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'GoalPlan', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'GOAL_PLAN_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('GOAL_PLAN_APPROVAL')
-        forbid_own_record(request.user, obj.employee)
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.status = GoalPlan.STATUS_HR_APPROVED
-            obj.approved_by = request.user
-            obj.approved_at = timezone.now()
-            obj.save(update_fields=['status', 'approved_by', 'approved_at'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'GOAL_PLAN_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('GOAL_PLAN_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'GOAL_PLAN_APPROVAL', obj)
 
 
 class GoalViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
@@ -288,33 +250,15 @@ class ReviewFormViewSet(ReviewAccessMixin, FrozenRecordMixin, AuditMixin, ModelV
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        self.check_form(obj)
-        engine = WorkflowEngine('PERFORMANCE_REVIEW_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'ReviewForm', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'PERFORMANCE_REVIEW_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('PERFORMANCE_REVIEW_APPROVAL')
-        forbid_own_record(request.user, obj.employee)
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'PERFORMANCE_REVIEW_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('PERFORMANCE_REVIEW_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'PERFORMANCE_REVIEW_APPROVAL', obj)
 
 
 class ReviewRatingViewSet(ReviewAccessMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
@@ -376,34 +320,15 @@ class FinalOutcomeViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_for_approval(self, request, pk=None):
         obj = self.get_object()
-        engine = WorkflowEngine('PERFORMANCE_OUTCOME_APPROVAL')
-        if not obj.workflow_request:
-            wf_req = engine.create_request(request.user, 'FinalOutcome', obj.id)
-            obj.workflow_request = wf_req
-            obj.save(update_fields=['workflow_request'])
-        wf_req = engine.submit(request, obj.workflow_request)
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return submit_record(request, 'PERFORMANCE_OUTCOME_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_approve(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('PERFORMANCE_OUTCOME_APPROVAL')
-        wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
-        if wf_req.status == WorkflowRequest.STATUS_APPROVED:
-            obj.approved_by = request.user
-            obj.save(update_fields=['approved_by'])
-        return Response(WorkflowRequestSerializer(wf_req).data)
-
+        return approve_record(request, 'PERFORMANCE_OUTCOME_APPROVAL', obj)
     @action(detail=True, methods=['post'])
     def workflow_reject(self, request, pk=None):
         obj = self.get_object()
-        if not obj.workflow_request:
-            return Response({'detail': 'No workflow request found.'}, status=400)
-        engine = WorkflowEngine('PERFORMANCE_OUTCOME_APPROVAL')
-        wf_req = engine.reject(request, obj.workflow_request, request.data.get('comment', ''))
-        return Response(WorkflowRequestSerializer(wf_req).data)
+        return reject_record(request, 'PERFORMANCE_OUTCOME_APPROVAL', obj)
 
 
 class ImprovementPlanViewSet(AuditMixin, ModelViewSet):

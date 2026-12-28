@@ -13,6 +13,10 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Plus, Search, Calendar, Pencil, Trash2 } from 'lucide-react'
 import { fmt } from '@/lib/utils'
+import { EmployeeSelect } from '@/components/ui/EmployeeSelect'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
+import { useAuth, useHasRole } from '@/context/AuthContext'
+import { apiError } from '@/lib/apiError'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 
@@ -20,18 +24,24 @@ type LeaveRequest = {
   id: string; employee: string; leave_type: string
   employee_name: string; leave_type_name: string
   start_date: string; end_date: string; days_requested: string; status: string; reason: string
+  approval_status: string | null
 }
+interface Balance { id: string; leave_type_name: string; available_days: string; entitled_days: string }
 
-const emptyForm = { employee: '', leave_type: '', start_date: '', end_date: '', days_requested: '', reason: '', status: 'PENDING' }
+const HR = ['HR_MAKER', 'HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN']
+const IN_REVIEW = ['SUBMITTED', 'IN_REVIEW', 'RESUBMITTED']
+const OPEN = ['DRAFT', 'PENDING']
+const emptyForm = { employee: '', leave_type: '', start_date: '', end_date: '', days_requested: '', reason: '' }
 
 export default function LeaveRequests() {
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const isHR = useHasRole(...HR)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<LeaveRequest | null>(null)
-  const [employees, setEmployees] = useState<{ id: string; employee_number: string; person_display: string }[]>([])
   const [leaveTypes, setLeaveTypes] = useState<{ id: string; name: string }[]>([])
   const [form, setForm] = useState(emptyForm)
 
@@ -44,16 +54,34 @@ export default function LeaveRequests() {
     },
   })
 
+  const { data: balances } = useQuery<Balance[]>({
+    queryKey: ['my-balances'],
+    queryFn: () => api.get('/workforce/leave-balances/my_balances/').then(r => r.data),
+    enabled: Boolean(user?.employee_id),
+  })
+
+  // A running approval is decided on the Workflow page, step by step.
+  function actionsFor(r: LeaveRequest): WorkflowAction[] {
+    if (!OPEN.includes(r.status) || IN_REVIEW.includes(r.approval_status ?? '')) return []
+    const mine = r.employee === user?.employee_id
+    return [
+      ...(mine || isHR ? [{ label: 'Send for approval', action: 'submit_for_approval' }] : []),
+      ...(isHR && !mine && r.status === 'PENDING' ? [
+        { label: 'Approve', action: 'approve', tone: 'good' as const },
+        { label: 'Reject', action: 'reject', tone: 'bad' as const, reasonField: 'notes' },
+      ] : []),
+    ]
+  }
+  const canEdit = (r: LeaveRequest) =>
+    OPEN.includes(r.status) && !IN_REVIEW.includes(r.approval_status ?? '') && (isHR || r.employee === user?.employee_id)
+
   function loadDropdowns() {
-    return Promise.all([
-      api.get('/core/employees/?page_size=100').then(r => r.data.results),
-      api.get('/workforce/leave-types/?page_size=100').then(r => r.data.results),
-    ]).then(([emps, lts]) => { setEmployees(emps); setLeaveTypes(lts) })
+    return api.get('/workforce/leave-types/?page_size=100').then(r => setLeaveTypes(r.data.results))
   }
 
   function openCreate() {
     setEditing(null)
-    setForm(emptyForm)
+    setForm({ ...emptyForm, employee: isHR ? '' : user?.employee_id ?? '' })
     loadDropdowns().then(() => setModalOpen(true))
   }
 
@@ -66,7 +94,6 @@ export default function LeaveRequests() {
       end_date: r.end_date ?? '',
       days_requested: String(r.days_requested),
       reason: r.reason ?? '',
-      status: r.status,
     })
     loadDropdowns().then(() => setModalOpen(true))
   }
@@ -74,21 +101,31 @@ export default function LeaveRequests() {
   function closeModal() { setModalOpen(false); setEditing(null); setForm(emptyForm) }
 
   const create = useMutation({
-    mutationFn: (body: object) => api.post('/workforce/leave-requests/', body),
-    onSuccess: () => { toast.success('Leave request created'); qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() },
-    onError: () => toast.error('Failed to create request'),
+    // Asking for leave means sending it to the approvers, not just saving a draft.
+    mutationFn: async (body: object) => {
+      const { data: made } = await api.post('/workforce/leave-requests/', body)
+      await api.post(`/workforce/leave-requests/${made.id}/submit_for_approval/`).catch(err => {
+        throw new Error(`Saved, but not sent for approval: ${apiError(err, 'please try again from the list')}`)
+      })
+    },
+    onSuccess: () => { toast.success('Leave request sent for approval'); qc.invalidateQueries({ queryKey: ['my-balances'] }); qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() },
+    onError: err => {
+      const saved = err instanceof Error && err.message.startsWith('Saved,')
+      toast.error(saved ? err.message : apiError(err, 'Failed to create request'))
+      if (saved) { qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() }
+    },
   })
 
   const update = useMutation({
     mutationFn: ({ id, ...body }: typeof emptyForm & { id: string }) => api.patch(`/workforce/leave-requests/${id}/`, body),
     onSuccess: () => { toast.success('Request updated'); qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() },
-    onError: () => toast.error('Failed to update request'),
+    onError: err => toast.error(apiError(err, 'Failed to update request')),
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/workforce/leave-requests/${id}/`),
     onSuccess: () => { toast.success('Request deleted'); qc.invalidateQueries({ queryKey: ['leave-requests'] }) },
-    onError: () => toast.error('Cannot delete request'),
+    onError: err => toast.error(apiError(err, 'Cannot delete request')),
   })
 
   function handleSubmit(e: React.FormEvent) {
@@ -112,6 +149,16 @@ export default function LeaveRequests() {
   return (
     <AppLayout title="Leave Requests">
       <div className="space-y-4">
+        {!!balances?.length && (
+          <div className="flex flex-wrap gap-3">
+            {balances.map(b => (
+              <div key={b.id} className="bg-white border border-gray-200 rounded-lg px-4 py-2">
+                <p className="text-xs text-gray-500">{b.leave_type_name}</p>
+                <p className="text-sm font-semibold text-gray-900">{Number(b.available_days)} of {Number(b.entitled_days)} days left</p>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-1">
             <div className="relative">
@@ -120,7 +167,7 @@ export default function LeaveRequests() {
             </div>
             <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-40">
               <option value="">All Statuses</option>
-              {['PENDING','APPROVED','REJECTED','CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
+              {['DRAFT','PENDING','APPROVED','REJECTED','CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
           </div>
           <Button onClick={openCreate}><Plus size={16} /> New Request</Button>
@@ -141,12 +188,15 @@ export default function LeaveRequests() {
                       <Td>{fmt(r.start_date)}</Td>
                       <Td>{fmt(r.end_date)}</Td>
                       <Td className="font-semibold">{r.days_requested}d</Td>
-                      <Td><Badge status={r.status} /></Td>
+                      <Td><Badge status={r.status} />{IN_REVIEW.includes(r.approval_status ?? '') && <span className="ml-1 text-xs text-gray-400">with approver</span>}{r.status === 'PENDING' && r.approval_status === 'RETURNED' && <span className="ml-1 text-xs text-orange-600">returned — please correct</span>}</Td>
                       <Td className="text-gray-500 max-w-xs truncate">{r.reason || '—'}</Td>
                       <Td>
                         <div className="flex items-center gap-2 justify-end">
+                          <WorkflowActions baseUrl="/workforce/leave-requests/" id={r.id} queryKey="leave-requests" actions={actionsFor(r)} />
+                          {canEdit(r) && <>
                           <button onClick={() => openEdit(r)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" title="Edit"><Pencil size={15} /></button>
                           <button onClick={() => handleDelete(r)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={15} /></button>
+                          </>}
                         </div>
                       </Td>
                     </Tr>
@@ -161,10 +211,7 @@ export default function LeaveRequests() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? 'Edit Leave Request' : 'New Leave Request'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required disabled={!!editing}>
-            <option value="">Select employee…</option>
-            {employees.map(e => <option key={e.id} value={e.id}>{e.person_display || e.employee_number}</option>)}
-          </Select>
+          <EmployeeSelect value={form.employee} onChange={employee => setForm(f => ({ ...f, employee }))} disabled={!!editing} />
           <Select label="Leave Type *" value={form.leave_type} onChange={e => setForm(f => ({ ...f, leave_type: e.target.value }))} required disabled={!!editing}>
             <option value="">Select leave type…</option>
             {leaveTypes.map(lt => <option key={lt.id} value={lt.id}>{lt.name}</option>)}
@@ -174,11 +221,6 @@ export default function LeaveRequests() {
             <DatePicker label="End Date" required value={form.end_date} onChange={v => setForm(f => ({ ...f, end_date: v }))} />
             <Input label="Days *" type="number" step="0.5" value={form.days_requested} onChange={e => setForm(f => ({ ...f, days_requested: e.target.value }))} required />
           </div>
-          {editing && (
-            <Select label="Status" value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}>
-              {['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].map(s => <option key={s} value={s}>{s}</option>)}
-            </Select>
-          )}
           <Textarea label="Reason" value={form.reason} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={closeModal}>Cancel</Button>

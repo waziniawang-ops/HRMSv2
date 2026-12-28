@@ -31,7 +31,7 @@ interface ApiList {
   results: Grade[]
 }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 
 const emptyForm = {
   grade_code: '',

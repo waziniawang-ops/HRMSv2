@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 from .models import FaceDescriptor, AttendanceRecord
 
@@ -14,7 +15,11 @@ class FaceDescriptorSerializer(serializers.ModelSerializer):
             'descriptor', 'enrolled_at', 'enrolled_by', 'enrolled_by_display',
         ]
         read_only_fields = ['id', 'enrolled_at', 'enrolled_by']
-        extra_kwargs = {'descriptor': {'write_only': True}}
+        extra_kwargs = {
+            'descriptor': {'write_only': True},
+            # Enrolling again replaces the stored face, so an existing one is fine.
+            'employee': {'validators': []},
+        }
 
     def validate_descriptor(self, value):
         if not isinstance(value, list) or len(value) != 128:
@@ -27,7 +32,7 @@ class FaceDescriptorSerializer(serializers.ModelSerializer):
         validated_data['enrolled_by'] = self.context['request'].user
         instance, _ = FaceDescriptor.objects.update_or_create(
             employee=validated_data['employee'],
-            defaults=validated_data,
+            defaults={**validated_data, 'enrolled_at': timezone.now()},
         )
         return instance
 

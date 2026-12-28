@@ -21,7 +21,7 @@ type Cycle = {
   goal_setting_start: string; goal_setting_end: string; year_end_start: string; year_end_end: string
 }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 20
 const emptyForm = {
   name: '', cycle_year: new Date().getFullYear().toString(), status: 'DRAFT',
   goal_setting_start: '', goal_setting_end: '', year_end_start: '', year_end_end: '',

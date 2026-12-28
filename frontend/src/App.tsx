@@ -115,6 +115,8 @@ import ERCases from '@/pages/er/ERCases'
 import ERCaseDetail from '@/pages/er/ERCaseDetail'
 
 // Documents
+import MyPayslips from '@/pages/my/MyPayslips'
+import MyPolicies from '@/pages/my/MyPolicies'
 import DocRecords from '@/pages/documents/DocRecords'
 import DocPolicies from '@/pages/documents/DocPolicies'
 
@@ -252,6 +254,9 @@ export default function App() {
 
                   <Route path="/benefits/plans" element={<BenefitPlans />} />
                   <Route path="/benefits/enrollments" element={<BenefitEnrollments />} />
+
+                  <Route path="/my/payslips" element={<MyPayslips />} />
+                  <Route path="/my/policies" element={<MyPolicies />} />
 
                   <Route path="/ess/requests" element={<ESSRequests />} />
                   <Route path="/ess/my-requests" element={<MyESSRequests />} />

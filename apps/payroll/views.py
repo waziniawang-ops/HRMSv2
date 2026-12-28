@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
@@ -6,7 +7,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
-from apps.accounts.guards import FrozenRecordMixin, forbid_own_record
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
 from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsHRMaker, IsSystemAdmin, IsInternalUser
 from apps.core_hr.models import SystemSetting
 
@@ -263,7 +264,7 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         if run.status not in [PayrollRun.STATUS_PROCESSING, PayrollRun.STATUS_LOCKED]:
             return Response({'detail': 'Payslips can only be generated for processing or locked runs.'}, status=400)
 
-        from django.db.models import Sum, Q
+        from django.db.models import Sum
         employees = PayslipLine.objects.filter(payroll_run=run).values_list('employee', flat=True).distinct()
         created_count = 0
 
@@ -496,14 +497,26 @@ class PayslipLineViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     filterset_fields = ['payroll_run', 'employee', 'element', 'is_deduction']
 
 
-class PayslipViewSet(AuditMixin, ModelViewSet):
+class PayslipViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     queryset = Payslip.objects.select_related(
         'employee__person', 'payroll_run__calendar'
     ).order_by('-payslip_date')
     serializer_class = PayslipSerializer
-    permission_classes = [IsHRStaff]
+    permission_classes = [IsInternalUser]
     filterset_fields = ['payroll_run', 'employee', 'is_locked']
     http_method_names = ['get', 'head', 'options']
+
+    def own_rows_q(self):
+        # Staff see a payslip once the run is approved, not while it is worked on.
+        return super().own_rows_q() & Q(
+            payroll_run__status__in=[PayrollRun.STATUS_APPROVED, PayrollRun.STATUS_PAID]
+        )
+
+    @action(detail=False, methods=['get'])
+    def my_payslips(self, request):
+        """The caller's own payslips, whatever else their role lets them see."""
+        rows = self.paginate_queryset(self.queryset.filter(self.own_rows_q()))
+        return self.get_paginated_response(self.get_serializer(rows, many=True).data)
 
 
 class PayrollAdjustmentViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
