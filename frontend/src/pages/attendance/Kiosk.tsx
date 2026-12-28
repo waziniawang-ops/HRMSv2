@@ -183,8 +183,8 @@ export default function Kiosk() {
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col select-none">
       {/* Header bar */}
-      <div className="flex items-center justify-between px-8 py-4 bg-gray-900 border-b border-gray-800">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-8 py-4 bg-gray-900 border-b border-gray-800">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center">
             <Camera size={16} className="text-white" />
           </div>
@@ -200,7 +200,7 @@ export default function Kiosk() {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col items-center justify-center gap-6 p-8">
+      <div className="flex-1 flex flex-col items-center justify-center gap-6 p-4 sm:p-8">
 
         {!activated && (
           <ActivateKiosk onActivated={token => {

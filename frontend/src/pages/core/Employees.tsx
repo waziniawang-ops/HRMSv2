@@ -336,13 +336,13 @@ export default function Employees() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Employees</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Add Employee</Button>
             </div>
           </CardHeader>
-          <CardContent className="px-6 pb-2 pt-4">
-            <div className="flex gap-3">
+          <CardContent className="pb-2 pt-4">
+            <div className="flex flex-wrap gap-3">
               <Input
                 placeholder="Search by name or employee number…"
                 value={search}
@@ -432,10 +432,10 @@ export default function Employees() {
           <div className="flex items-center gap-3 mb-6">
             {(editing ? [1, 2] : [1, 2, 3]).map((n, i, all) => (
               <div key={n} className="flex items-center gap-2">
-                <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${step === n ? 'bg-orange-600 text-white' : step > n ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-400'}`}>
+                <div className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${step === n ? 'bg-orange-600 text-white' : step > n ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-400'}`}>
                   {n}
                 </div>
-                <span className={`text-xs font-medium ${step === n ? 'text-orange-700' : 'text-gray-400'}`}>
+                <span className={`text-xs font-medium ${step === n ? 'text-orange-700' : 'hidden sm:inline text-gray-400'}`}>
                   {n === 1 ? 'Personal Info' : n === 2 ? 'Employment Details' : 'Login Access'}
                 </span>
                 {i < all.length - 1 && <div className="w-8 h-px bg-gray-200 ml-1" />}
@@ -467,7 +467,7 @@ export default function Employees() {
               <p className="text-sm text-gray-600">
                 Give <span className="font-medium text-gray-900">{loginTarget?.name}</span> a login so they can use the system — no need to add them again on the Users page.
               </p>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input label="Username" required value={loginForm.username} onChange={e => setLoginForm(prev => ({ ...prev, username: e.target.value }))} />
                 <Select label="Primary Role" value={loginForm.role} onChange={e => setLoginForm(prev => ({ ...prev, role: e.target.value }))}>
                   {roleOptions.map(r => <option key={r.code} value={r.code}>{r.label}</option>)}
@@ -475,7 +475,7 @@ export default function Employees() {
               </div>
               <div>
                 <p className="text-sm font-medium text-gray-700 mb-2">Additional Roles <span className="font-normal text-gray-400">(optional)</span></p>
-                <div className="grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-lg border border-gray-200 bg-gray-50 p-3 max-h-40 overflow-y-auto">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1.5 rounded-lg border border-gray-200 bg-gray-50 p-3 max-h-40 overflow-y-auto">
                   {roleOptions.filter(r => r.code !== loginForm.role).map(r => (
                     <label key={r.code} className="flex items-center gap-2 text-xs text-gray-700">
                       <input type="checkbox" checked={loginForm.role_codes.includes(r.code)} onChange={() => toggleExtraRole(r.code)} className="accent-orange-600" />
@@ -506,15 +506,15 @@ export default function Employees() {
           )
         ) : step === 1 ? (
           <form onSubmit={handleStep1} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input label="Full Legal Name" required value={personForm.legal_name} onChange={setPerson('legal_name')} placeholder="e.g. Ahmad bin Razif" />
               <Input label="Work Email" type="email" required value={personForm.email} onChange={setPerson('email')} placeholder="ahmad@company.com" />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input label="Phone" value={personForm.phone} onChange={setPerson('phone')} placeholder="+60 12-345 6789" />
               <DatePicker label="Date of Birth" value={personForm.date_of_birth} onChange={v => setPersonForm(prev => ({ ...prev, date_of_birth: v }))} />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select label="Gender" value={personForm.gender} onChange={setPerson('gender')}>
                 <option value="">— Select —</option>
                 {GENDERS.map(g => <option key={g} value={g}>{g.replace('_', ' ')}</option>)}
@@ -530,14 +530,14 @@ export default function Employees() {
           </form>
         ) : (
           <form onSubmit={handleStep2} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input label="Employee Number" required value={empForm.employee_number} onChange={setEmp('employee_number')} placeholder="e.g. EMP-001" />
               <DatePicker label="Hire Date" required value={empForm.hire_date} onChange={v => setEmpForm(prev => ({ ...prev, hire_date: v }))} />
             </div>
             <Select label="Employment Status" value={empForm.employment_status} onChange={setEmp('employment_status')}>
               {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select label="Position" value={empForm.position} onChange={setEmp('position')}>
                 <option value="">— None —</option>
                 {positions?.results.map(p => <option key={p.id} value={p.id}>{p.title} ({p.position_code})</option>)}
@@ -547,7 +547,7 @@ export default function Employees() {
                 {orgUnits?.results.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
               </Select>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select label="Grade" value={empForm.grade} onChange={setEmp('grade')}>
                 <option value="">— None —</option>
                 {grades?.results.map(g => <option key={g.id} value={g.id}>{g.grade_code} — {g.grade_name}</option>)}

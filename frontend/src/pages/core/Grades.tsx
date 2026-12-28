@@ -141,7 +141,7 @@ export default function Grades() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Grades & Pay Bands</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Add Grade</Button>
             </div>
@@ -209,18 +209,18 @@ export default function Grades() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit — ${editing.grade_name}` : 'Add Grade'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Grade Code" required value={form.grade_code} onChange={set('grade_code')} placeholder="e.g. G7" />
             <Input label="Grade Name" required value={form.grade_name} onChange={set('grade_name')} placeholder="e.g. Senior" />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Level" type="number" min={1} required value={form.level} onChange={set('level')} placeholder="e.g. 7" />
             <Select label="Status" value={form.is_active} onChange={set('is_active')}>
               <option value="true">Active</option>
               <option value="false">Inactive</option>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label={`Pay Band Min (${symbol})`} type="number" step="0.01" value={form.pay_band_min} onChange={set('pay_band_min')} placeholder="e.g. 5000.00" />
             <Input label={`Pay Band Max (${symbol})`} type="number" step="0.01" value={form.pay_band_max} onChange={set('pay_band_max')} placeholder="e.g. 9000.00" />
           </div>

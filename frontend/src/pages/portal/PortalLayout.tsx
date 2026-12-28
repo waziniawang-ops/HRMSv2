@@ -17,8 +17,8 @@ export function PortalLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       {/* Top nav */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
+      <header className="bg-white border-b border-gray-200 md:sticky top-0 z-30">
+        <div className="max-w-5xl mx-auto px-4 py-2 md:py-0 md:h-16 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <Link to="/portal" className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center">
               <Briefcase size={16} className="text-white" />
@@ -29,7 +29,7 @@ export function PortalLayout({ children }: { children: ReactNode }) {
             </div>
           </Link>
 
-          <nav className="flex items-center gap-1">
+          <nav className="flex flex-wrap items-center gap-1 -ml-3 md:ml-0">
             <NavLink
               to="/portal"
               end

@@ -92,7 +92,7 @@ export default function Applicants() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Applicants</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Add Applicant</Button>
             </div>
@@ -134,11 +134,11 @@ export default function Applicants() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit — ${editing.full_name}` : 'Add Applicant'}>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Full Name" required value={form.full_name} onChange={set('full_name')} placeholder="e.g. Ahmad bin Razif" />
             <Input label="Email" type="email" required value={form.email} onChange={set('email')} placeholder="ahmad@email.com" disabled={!!editing} />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Phone" value={form.phone} onChange={set('phone')} placeholder="+60 12-345 6789" />
             <Select label="Profile Status" value={form.profile_status} onChange={set('profile_status')}>
               {PROFILE_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}

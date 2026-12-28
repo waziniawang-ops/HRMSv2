@@ -99,7 +99,7 @@ export default function Cycles() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Performance Cycles</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />New Cycle</Button>
             </div>
@@ -137,7 +137,7 @@ export default function Cycles() {
 
       <Modal open={modalOpen} onClose={closeModal} title={editing ? `Edit — ${editing.name}` : 'New Performance Cycle'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Cycle Name" required value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="FY2027 Annual Review" />
             <Input label="Year" type="number" required value={form.cycle_year} onChange={e => setForm(f => ({ ...f, cycle_year: e.target.value }))} />
           </div>
@@ -146,14 +146,14 @@ export default function Cycles() {
           </Select>
           <div className="p-3 bg-orange-50 rounded-xl">
             <p className="text-xs font-semibold text-orange-700 mb-3">Goal Setting Period</p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <DatePicker label="Start" value={form.goal_setting_start} onChange={v => setForm(f => ({ ...f, goal_setting_start: v }))} />
               <DatePicker label="End" value={form.goal_setting_end} onChange={v => setForm(f => ({ ...f, goal_setting_end: v }))} />
             </div>
           </div>
           <div className="p-3 bg-purple-50 rounded-xl">
             <p className="text-xs font-semibold text-purple-700 mb-3">Year-End Review Period</p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <DatePicker label="Start" value={form.year_end_start} onChange={v => setForm(f => ({ ...f, year_end_start: v }))} />
               <DatePicker label="End" value={form.year_end_end} onChange={v => setForm(f => ({ ...f, year_end_end: v }))} />
             </div>

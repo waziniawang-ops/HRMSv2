@@ -78,7 +78,7 @@ export default function EmployeeSalaries() {
         </div>
 
         {rows.length > 0 && (
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Card>
               <div className="p-4">
                 <p className="text-xs text-gray-500 uppercase tracking-wide">Total Salary (this page)</p>

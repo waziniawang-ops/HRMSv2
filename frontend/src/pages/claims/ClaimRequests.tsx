@@ -82,8 +82,8 @@ export default function ClaimRequests() {
   return (
     <AppLayout title="Claim Requests">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 flex-1">
             <div className="relative flex-1 max-w-sm">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input className="pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm w-full focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Search claim or employee..." value={search} onChange={e => setSearch(e.target.value)} />
@@ -127,7 +127,7 @@ export default function ClaimRequests() {
         <form onSubmit={e => { e.preventDefault(); create.mutate(form) }} className="space-y-4">
           <EmployeeSelect value={form.employee} onChange={employee => setForm(f => ({ ...f, employee }))} />
           <Input label="Claim Title *" value={form.claim_title} onChange={e => setForm(f => ({ ...f, claim_title: e.target.value }))} required />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Period Start *" type="date" value={form.period_start} onChange={e => setForm(f => ({ ...f, period_start: e.target.value }))} required />
             <Input label="Period End *" type="date" value={form.period_end} onChange={e => setForm(f => ({ ...f, period_end: e.target.value }))} required />
           </div>

@@ -101,7 +101,7 @@ export default function Applications() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Applications</CardTitle>
               <span className="text-sm text-gray-500">{data ? `${data.count} application${data.count !== 1 ? 's' : ''}` : ''}</span>
             </div>

@@ -156,7 +156,7 @@ export default function Jobs() {
         {/* Job Families */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FolderOpen size={18} className="text-orange-600" />
                 <CardTitle>Job Families</CardTitle>
@@ -220,7 +220,7 @@ export default function Jobs() {
         {/* Jobs */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <BookOpen size={18} className="text-orange-600" />
                 <CardTitle>Job Catalogue</CardTitle>
@@ -287,7 +287,7 @@ export default function Jobs() {
       {/* Job Family Modal */}
       <Modal open={familyModal} onClose={closeFamilyModal} title={editingFamily ? `Edit — ${editingFamily.name}` : 'Add Job Family'}>
         <form onSubmit={handleFamilySubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Code" required value={familyForm.code} onChange={setFamily('code')} placeholder="e.g. TECH" />
             <Input label="Name" required value={familyForm.name} onChange={setFamily('name')} placeholder="e.g. Technology" />
           </div>
@@ -313,11 +313,11 @@ export default function Jobs() {
       {/* Job Modal */}
       <Modal open={jobModal} onClose={closeJobModal} title={editingJob ? `Edit — ${editingJob.job_title}` : 'Add Job'}>
         <form onSubmit={handleJobSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label="Job Code" required value={jobForm.job_code} onChange={setJob('job_code')} placeholder="e.g. JOB-001" />
             <Input label="Job Title" required value={jobForm.job_title} onChange={setJob('job_title')} placeholder="e.g. Software Engineer" />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Job Family" value={jobForm.job_family} onChange={setJob('job_family')}>
               <option value="">— None —</option>
               {allFamilies?.results.map(f => <option key={f.id} value={f.id}>{f.name} ({f.code})</option>)}

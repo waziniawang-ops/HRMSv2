@@ -55,7 +55,7 @@ export default function DocPolicies() {
   return (
     <AppLayout title="Policies">
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative max-w-sm">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input className="pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm w-full focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Search policy name..." value={search} onChange={e => setSearch(e.target.value)} />
@@ -93,7 +93,7 @@ export default function DocPolicies() {
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Policy">
         <form onSubmit={e => { e.preventDefault(); create.mutate(form) }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Code *" value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase() }))} required />
             <Input label="Version" value={form.version} onChange={e => setForm(f => ({ ...f, version: e.target.value }))} />
           </div>
@@ -103,7 +103,7 @@ export default function DocPolicies() {
             {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
           <Textarea label="Content *" value={form.content} onChange={e => setForm(f => ({ ...f, content: e.target.value }))} rows={5} required />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Effective Date" type="date" value={form.effective_date} onChange={e => setForm(f => ({ ...f, effective_date: e.target.value }))} />
             <Select label="Status" value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))}>
               {['DRAFT','PUBLISHED','ARCHIVED'].map(s => <option key={s} value={s}>{s}</option>)}

@@ -30,13 +30,13 @@ function StatCard({
 }: { label: string; value: number; icon: React.ElementType; color: string; delta?: string }) {
   return (
     <Card>
-      <CardContent className="flex items-center gap-4">
-        <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${color}`}>
+      <CardContent className="flex items-center gap-3 sm:gap-4">
+        <div className={`w-9 h-9 sm:w-12 sm:h-12 shrink-0 rounded-xl flex items-center justify-center ${color}`}>
           <Icon size={22} className="text-white" />
         </div>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <p className="text-2xl font-bold text-gray-900">{value}</p>
-          <p className="text-sm text-gray-500">{label}</p>
+          <p className="text-xs sm:text-sm text-gray-500">{label}</p>
         </div>
         {delta && (
           <div className="flex items-center gap-0.5 text-green-600 text-xs font-medium">

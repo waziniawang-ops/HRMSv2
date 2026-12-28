@@ -89,7 +89,7 @@ export default function EngagementSurveys() {
           </Select>
           <Input label="Title *" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} required />
           <Textarea label="Description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={2} />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input label="Open Date *" type="date" value={form.open_date} onChange={e => setForm(f => ({ ...f, open_date: e.target.value }))} required />
             <Input label="Close Date *" type="date" value={form.close_date} onChange={e => setForm(f => ({ ...f, close_date: e.target.value }))} required />
           </div>

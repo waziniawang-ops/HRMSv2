@@ -167,7 +167,7 @@ export default function EmployeeAssignments() {
 
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Assignments</CardTitle>
               <Button onClick={openCreate}><Plus size={16} />Add Assignment</Button>
             </div>
@@ -270,7 +270,7 @@ export default function EmployeeAssignments() {
             ))}
           </Select>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Org Unit *" required value={form.org_unit} onChange={set('org_unit')}>
               <option value="">— Select —</option>
               {orgUnits?.results.map(u => (
@@ -299,7 +299,7 @@ export default function EmployeeAssignments() {
             <option value="false">Secondary — dual-hat or acting</option>
           </Select>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker label="Effective From" required value={form.valid_from} onChange={v => setForm(prev => ({ ...prev, valid_from: v }))} />
             <DatePicker
               label="Effective To (leave blank if ongoing)"

@@ -163,7 +163,7 @@ export default function SuccessionPlans() {
               <option key={p.id} value={p.id}>{p.title} ({p.position_code})</option>
             ))}
           </Select>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Plan Year *"
               type="number"

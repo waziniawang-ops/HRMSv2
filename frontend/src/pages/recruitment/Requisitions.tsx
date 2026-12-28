@@ -145,7 +145,7 @@ export default function Requisitions() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Recruitment Requisitions</CardTitle>
               {canEdit && <Button onClick={openCreate}><Plus size={16} />New Requisition</Button>}
             </div>
@@ -206,14 +206,14 @@ export default function Requisitions() {
             <option value="">— Select Position —</option>
             {positions?.results.map(p => <option key={p.id} value={p.id}>{p.title} ({p.position_code})</option>)}
           </Select>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Select label="Hiring Reason" value={form.hiring_reason} onChange={set('hiring_reason')}>
               {HIRING_REASONS.map(r => <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>)}
             </Select>
             <Input label="Headcount" type="number" min="1" required value={form.headcount} onChange={set('headcount')} />
           </div>
           <Textarea label="Justification" required value={form.justification} onChange={set('justification')} placeholder="Provide business justification for this hire…" rows={3} />
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker label="Target Start Date" value={form.target_start_date} onChange={v => setForm(prev => ({ ...prev, target_start_date: v }))} />
           </div>
           <div className="flex justify-end gap-3 pt-2">

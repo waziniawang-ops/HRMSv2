@@ -126,7 +126,7 @@ export default function LeavePolicies() {
             <option value="">Select…</option>
             {types?.map(t => <option key={t.id} value={t.id}>{t.name} ({Number(t.days_per_year)} days)</option>)}
           </Select>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Select label="Grade" value={form.grade} onChange={e => set({ grade: e.target.value })}>
               <option value="">Any</option>
               {grades?.map(g => <option key={g.id} value={g.id}>{g.grade_name}</option>)}
@@ -140,7 +140,7 @@ export default function LeavePolicies() {
               {Object.entries(GENDERS).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input label="Days a Year *" type="number" min="0" max="366" step="0.5" required value={form.days_entitled} onChange={e => set({ days_entitled: e.target.value })} />
             <Input label="Months of Service" type="number" min="0" required value={form.min_service_months} onChange={e => set({ min_service_months: e.target.value })} />
             <Input label="Most Carried Over" type="number" min="0" max="366" step="0.5" required value={form.max_carry_forward} onChange={e => set({ max_carry_forward: e.target.value })} />
