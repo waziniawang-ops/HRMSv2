@@ -1,16 +1,23 @@
+import json
+
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
 from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
-from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsHRMaker, IsSystemAdmin, IsInternalUser
-from apps.core_hr.models import SystemSetting
+from apps.accounts.permissions import (
+    IsHRChecker, IsInternalUser, IsPayrollMaker, IsPayrollStaff, IsSystemAdmin,
+)
+from apps.core_hr.models import Employee, SystemSetting
 
+from . import brunei, calculation
 from .models import (
     PayrollCalendar, PayrollElement, EmployeePayrollProfile,
     PayrollRun, PayslipLine, Payslip, PayrollAdjustment, PayrollGLPosting,
@@ -78,6 +85,31 @@ class PayrollGLSettingsView(APIView):
         })
 
 
+class WorkWeekView(APIView):
+    """The company's normal week, Monday first. Part-month pay, unpaid leave and
+    rest-day overtime all depend on it."""
+
+    def get_permissions(self):
+        return [IsPayrollStaff()] if self.request.method == 'GET' else [IsSystemAdmin()]
+
+    def get(self, request):
+        return Response({'days': calculation.work_week()})
+
+    def put(self, request):
+        days = request.data.get('days')
+        if not isinstance(days, list) or len(days) != 7 or any(d not in brunei.DAY_WEIGHT for d in days):
+            raise ValidationError({'days': ['Give seven days, each FULL, HALF, OFF or REST.']})
+        if not any(brunei.DAY_WEIGHT[d] for d in days) or days.count(brunei.REST) != 1:
+            raise ValidationError({'days': ['Choose one rest day and at least one working day.']})
+        before = calculation.work_week()
+        SystemSetting.objects.update_or_create(key=calculation.WORK_WEEK_KEY, defaults={
+            'value': json.dumps(days), 'updated_by': request.user,
+            'description': 'Normal working week used by payroll, Monday first'})
+        log_action(request, 'UPDATE', 'SystemSetting', calculation.WORK_WEEK_KEY, module='payroll',
+                   before_json={'days': before}, after_json={'days': days})
+        return Response({'days': days})
+
+
 class AccountingIntegrationSettingsView(APIView):
     """
     GET — returns the accounting integration config (API key never included, only
@@ -88,7 +120,7 @@ class AccountingIntegrationSettingsView(APIView):
 
     def get_permissions(self):
         if self.request.method == 'GET':
-            return [IsHRStaff()]
+            return [IsPayrollStaff()]
         return [IsSystemAdmin()]
 
     def get(self, request):
@@ -151,7 +183,7 @@ class PayrollCalendarViewSet(AuditMixin, ModelViewSet):
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
-            return [IsHRStaff()]
+            return [IsPayrollStaff()]
         return [IsSystemAdmin()]
 
     def perform_create(self, serializer):
@@ -166,7 +198,7 @@ class PayrollElementViewSet(AuditMixin, ModelViewSet):
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
-            return [IsHRStaff()]
+            return [IsPayrollStaff()]
         return [IsSystemAdmin()]
 
 
@@ -175,8 +207,18 @@ class EmployeePayrollProfileViewSet(AuditMixin, ModelViewSet):
         'employee__person', 'calendar'
     ).order_by('employee__employee_number')
     serializer_class = EmployeePayrollProfileSerializer
-    permission_classes = [IsHRStaff]
+    permission_classes = [IsPayrollStaff]
     filterset_fields = ['employee', 'calendar', 'is_active']
+    search_fields = ['employee__person__legal_name', 'employee__employee_number']
+
+    @action(detail=False, methods=['get'])
+    def missing(self, request):
+        """Current staff who don't have a profile yet, for the form's list."""
+        staff = Employee.objects.filter(payroll_profile__isnull=True).exclude(
+            employment_status__in=('TERMINATED', 'RESIGNED', 'RETIRED'),
+        ).select_related('person').order_by('person__legal_name')
+        return Response([
+            {'id': e.pk, 'name': e.person.legal_name, 'employee_number': e.employee_number} for e in staff])
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -186,21 +228,37 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     editable_statuses = ('DRAFT', 'PROCESSING')
     queryset = PayrollRun.objects.select_related('calendar', 'created_by', 'approved_by').order_by('-period_start')
     serializer_class = PayrollRunSerializer
-    permission_classes = [IsHRStaff]
+    permission_classes = [IsPayrollStaff]
     filterset_fields = ['calendar', 'status']
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
+    @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
+    def calculate(self, request, pk=None):
+        run = calculation.calculate(self.get_object())
+        log_action(request, 'CALCULATE', 'PayrollRun', str(run.id), module='payroll')
+        return Response(PayrollRunSerializer(run).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
     def lock_run(self, request, pk=None):
-        run = self.get_object()
-        if run.status not in [PayrollRun.STATUS_DRAFT, PayrollRun.STATUS_PROCESSING]:
-            return Response({'detail': 'Only draft or processing runs can be locked.'}, status=400)
-        run.status = PayrollRun.STATUS_LOCKED
-        run.locked_at = timezone.now()
-        run.save(update_fields=['status', 'locked_at', 'updated_at'])
+        run = calculation.lock(self.get_object(), request.user)
         log_action(request, 'LOCK', 'PayrollRun', str(run.id), module='payroll')
+        return Response(PayrollRunSerializer(run).data)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsPayrollStaff])
+    @transaction.atomic
+    def unlock(self, request, pk=None):
+        """Sends a locked run back to be corrected, before it is approved."""
+        run = calculation.lock_row(self.get_object())
+        if run.status != PayrollRun.STATUS_LOCKED:
+            return Response({'detail': 'Only locked runs can be unlocked.'}, status=400)
+        if run.gl_postings.filter(is_posted=True).exists():
+            return Response({'detail': 'GL entries for this run are already posted.'}, status=400)
+        run.gl_postings.all().delete()
+        run.status, run.locked_at = PayrollRun.STATUS_PROCESSING, None
+        run.save(update_fields=['status', 'locked_at', 'updated_at'])
+        log_action(request, 'UNLOCK', 'PayrollRun', str(run.id), module='payroll')
         return Response(PayrollRunSerializer(run).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
@@ -208,6 +266,8 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         run = self.get_object()
         if run.status != PayrollRun.STATUS_LOCKED:
             return Response({'detail': 'Only locked runs can be approved.'}, status=400)
+        if run.lines.exists() and not run.payslips.exists():
+            return Response({'detail': 'Generate the payslips first.'}, status=400)
         run.status = PayrollRun.STATUS_APPROVED
         run.approved_by = request.user
         run.approved_at = timezone.now()
@@ -228,11 +288,10 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         log_action(request, 'MARK_PAID', 'PayrollRun', str(run.id), module='payroll')
         return Response(PayrollRunSerializer(run).data)
 
-    @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
+    @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
     def copy_payslip_lines_from(self, request, pk=None):
         run = self.get_object()
-        if run.status not in [PayrollRun.STATUS_DRAFT, PayrollRun.STATUS_PROCESSING, PayrollRun.STATUS_LOCKED]:
-            return Response({'detail': 'Payslip lines can only be copied into draft, processing, or locked runs.'}, status=400)
+        calculation.require_open(run)
 
         source_run_id = request.data.get('source_run')
         if not source_run_id:
@@ -240,73 +299,38 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         if str(source_run_id) == str(run.id):
             return Response({'detail': 'Source run must be different from the target run.'}, status=400)
 
-        source_lines = PayslipLine.objects.filter(payroll_run_id=source_run_id)
+        # Calculated and adjustment lines belong to their own month.
+        source_lines = PayslipLine.objects.filter(
+            payroll_run_id=source_run_id, source=PayslipLine.SOURCE_MANUAL)
         if not source_lines.exists():
-            return Response({'detail': 'Source run has no payslip lines to copy.'}, status=400)
+            return Response({'detail': 'That run has no lines entered by hand to copy.'}, status=400)
 
         existing = set(PayslipLine.objects.filter(payroll_run=run).values_list('employee_id', 'element_id'))
         new_lines = [
             PayslipLine(
                 payroll_run=run, employee_id=line.employee_id, element_id=line.element_id,
                 amount=line.amount, taxable_amount=line.taxable_amount, is_deduction=line.is_deduction,
+                note=line.note,
             )
             for line in source_lines
             if (line.employee_id, line.element_id) not in existing
         ]
         PayslipLine.objects.bulk_create(new_lines)
+        calculation.mark_changed(run)
         skipped = source_lines.count() - len(new_lines)
         log_action(request, 'COPY_PAYSLIP_LINES', 'PayrollRun', str(run.id), module='payroll')
         return Response({'copied': len(new_lines), 'skipped': skipped})
 
-    @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
+    @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
     def generate_payslips(self, request, pk=None):
         run = self.get_object()
         if run.status not in [PayrollRun.STATUS_PROCESSING, PayrollRun.STATUS_LOCKED]:
             return Response({'detail': 'Payslips can only be generated for processing or locked runs.'}, status=400)
 
-        from django.db.models import Sum
-        employees = PayslipLine.objects.filter(payroll_run=run).values_list('employee', flat=True).distinct()
-        created_count = 0
-
-        for emp_id in employees:
-            lines = PayslipLine.objects.filter(payroll_run=run, employee_id=emp_id)
-            basic = lines.filter(element__category='BASIC').aggregate(s=Sum('amount'))['s'] or 0
-            allowances = lines.filter(element__category='ALLOWANCE').aggregate(s=Sum('amount'))['s'] or 0
-            gross = basic + allowances
-            deductions = lines.filter(is_deduction=True).aggregate(s=Sum('amount'))['s'] or 0
-            tax = lines.filter(element__category='TAX').aggregate(s=Sum('amount'))['s'] or 0
-            pension = lines.filter(element__category='CONTRIBUTION').aggregate(s=Sum('amount'))['s'] or 0
-            net = gross - deductions
-
-            payslip, created = Payslip.objects.update_or_create(
-                payroll_run=run, employee_id=emp_id,
-                defaults={
-                    'basic_pay': basic,
-                    'total_allowances': allowances,
-                    'gross_pay': gross,
-                    'total_deductions': deductions,
-                    'tax_amount': tax,
-                    'pension_amount': pension,
-                    'net_pay': net,
-                    'payslip_date': run.period_end,
-                    'generated_at': timezone.now(),
-                }
-            )
-            if created:
-                created_count += 1
-
-        total_gross = Payslip.objects.filter(payroll_run=run).aggregate(s=Sum('gross_pay'))['s'] or 0
-        total_ded = Payslip.objects.filter(payroll_run=run).aggregate(s=Sum('total_deductions'))['s'] or 0
-        total_net = Payslip.objects.filter(payroll_run=run).aggregate(s=Sum('net_pay'))['s'] or 0
-        emp_count = Payslip.objects.filter(payroll_run=run).count()
-        run.total_gross = total_gross
-        run.total_deductions = total_ded
-        run.total_net = total_net
-        run.employee_count = emp_count
-        run.save(update_fields=['total_gross', 'total_deductions', 'total_net', 'employee_count', 'updated_at'])
-
+        before = run.payslips.count()
+        calculation.build_payslips(run)
         log_action(request, 'GENERATE_PAYSLIPS', 'PayrollRun', str(run.id), module='payroll')
-        return Response({'created': created_count, 'total_employees': emp_count})
+        return Response({'created': max(0, run.employee_count - before), 'total_employees': run.employee_count})
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def generate_gl_postings(self, request, pk=None):
@@ -348,11 +372,12 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         for line in lines:
             cc = cost_centers.get(line.employee_id)
             key = (line.element.name, line.element.gl_account or 'UNMAPPED', cc)
-            if line.element.category in (PayrollElement.CATEGORY_BASIC, PayrollElement.CATEGORY_ALLOWANCE):
+            kind = calculation.line_kind(line)
+            if kind == 'earning':
                 debit_totals[key] += line.amount
-            elif line.element.category in (PayrollElement.CATEGORY_DEDUCTION, PayrollElement.CATEGORY_TAX):
+            elif kind == 'deduction':
                 credit_totals[key] += line.amount
-            elif line.element.category == PayrollElement.CATEGORY_CONTRIBUTION:
+            else:
                 debit_totals[key] += line.amount
                 contribution_totals[cc] += line.amount
 
@@ -411,7 +436,7 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         log_action(request, 'POST_ALL_GL', 'PayrollRun', str(run.id), module='payroll')
         return Response({'posted': count})
 
-    @action(detail=True, methods=['get'], permission_classes=[IsHRStaff])
+    @action(detail=True, methods=['get'], permission_classes=[IsPayrollStaff])
     def export_gl_csv(self, request, pk=None):
         import csv
         from django.http import HttpResponse
@@ -486,18 +511,40 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
 
 
 class PayslipLineViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
-    # Pay figures are final once the run is approved.
+    # Locking a run freezes its figures; unlock it to correct them.
     frozen_by = 'payroll_run'
-    editable_statuses = ('DRAFT', 'PROCESSING', 'LOCKED')
+    editable_statuses = ('DRAFT', 'PROCESSING')
     queryset = PayslipLine.objects.select_related(
         'employee__person', 'element', 'payroll_run'
     ).order_by('element__display_order')
     serializer_class = PayslipLineSerializer
-    permission_classes = [IsHRStaff]
-    filterset_fields = ['payroll_run', 'employee', 'element', 'is_deduction']
+    permission_classes = [IsPayrollStaff]
+    filterset_fields = ['payroll_run', 'employee', 'element', 'is_deduction', 'source']
+
+    def _forbid_adjustment(self, line):
+        if line.source == PayslipLine.SOURCE_ADJUSTMENT:
+            raise ValidationError({'detail': 'This line comes from an approved adjustment.'})
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        calculation.mark_changed(serializer.instance.payroll_run)
+
+    def perform_update(self, serializer):
+        self._forbid_adjustment(serializer.instance)
+        # A corrected line counts as entered by hand, so calculating again keeps it.
+        serializer.instance.source = PayslipLine.SOURCE_MANUAL
+        super().perform_update(serializer)
+        calculation.mark_changed(serializer.instance.payroll_run)
+
+    def perform_destroy(self, instance):
+        self._forbid_adjustment(instance)
+        run = instance.payroll_run
+        super().perform_destroy(instance)
+        calculation.mark_changed(run)
 
 
 class PayslipViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('PAYROLL_OFFICER',)
     queryset = Payslip.objects.select_related(
         'employee__person', 'payroll_run__calendar'
     ).order_by('-payslip_date')
@@ -519,16 +566,30 @@ class PayslipViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
         return self.get_paginated_response(self.get_serializer(rows, many=True).data)
 
 
+    @action(detail=True, methods=['get'])
+    def breakdown(self, request, pk=None):
+        """What the payslip is made of."""
+        payslip = self.get_object()
+        lines = PayslipLine.objects.filter(
+            payroll_run=payslip.payroll_run_id, employee=payslip.employee_id,
+        ).select_related('element').order_by('element__display_order', 'element__name')
+        return Response([{
+            'id': line.pk, 'name': line.element.name, 'amount': str(line.amount),
+            'kind': calculation.line_kind(line), 'note': line.note,
+        } for line in lines])
+
+
 class PayrollAdjustmentViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     editable_statuses = ('PENDING',)
     queryset = PayrollAdjustment.objects.select_related(
         'employee__person', 'element', 'payroll_run'
     ).order_by('-created_at')
     serializer_class = PayrollAdjustmentSerializer
-    permission_classes = [IsHRStaff]
+    permission_classes = [IsPayrollStaff]
     filterset_fields = ['payroll_run', 'employee', 'status']
 
     def perform_create(self, serializer):
+        calculation.require_open(serializer.validated_data['payroll_run'])
         serializer.save(created_by=self.request.user)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
@@ -537,6 +598,7 @@ class PayrollAdjustmentViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         if adj.status != PayrollAdjustment.STATUS_PENDING:
             return Response({'detail': 'Only pending adjustments can be approved.'}, status=400)
         forbid_own_record(request.user, adj.employee)
+        calculation.require_open(adj.payroll_run)
         adj.status = PayrollAdjustment.STATUS_APPROVED
         adj.approved_by = request.user
         adj.save(update_fields=['status', 'approved_by', 'updated_at'])
@@ -557,7 +619,7 @@ class PayrollGLPostingViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     editable_statuses = (False,)
     queryset = PayrollGLPosting.objects.select_related('payroll_run', 'cost_center').order_by('posting_date')
     serializer_class = PayrollGLPostingSerializer
-    permission_classes = [IsHRStaff]
+    permission_classes = [IsPayrollStaff]
     filterset_fields = ['payroll_run', 'is_posted', 'cost_center']
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])

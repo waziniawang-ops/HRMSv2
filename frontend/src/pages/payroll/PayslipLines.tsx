@@ -15,13 +15,15 @@ import api from '@/lib/api'
 import toast from 'react-hot-toast'
 
 type PayrollRun = { id: string; calendar_display: string; period_start: string; period_end: string; status: string }
-type Employee = { id: string; employee_number: string; full_name: string }
+type Employee = { employee: string; employee_number: string; employee_name: string }
 type PayrollElement = { id: string; code: string; name: string; category: string }
 type Line = {
   id: string; payroll_run: string; employee: string; employee_name: string
   element: string; element_display: string; element_category: string
   amount: string; taxable_amount: string; is_deduction: boolean
+  source: 'MANUAL' | 'CALCULATED' | 'ADJUSTMENT'; note: string
 }
+const SOURCES = { MANUAL: 'By hand', CALCULATED: 'Calculated', ADJUSTMENT: 'Adjustment' }
 
 const emptyForm = { employee: '', element: '', amount: '', taxable_amount: '', is_deduction: false }
 
@@ -39,12 +41,13 @@ export default function PayslipLines() {
   })
   const runs: PayrollRun[] = runsData?.results || []
   const effectiveRunId = runId || runs[0]?.id || ''
+  const isOpen = ['DRAFT', 'PROCESSING'].includes(runs.find(r => r.id === effectiveRunId)?.status ?? '')
 
   const { data: employeesData } = useQuery({
-    queryKey: ['employees-for-lines'],
-    queryFn: () => api.get('/core/employees/?page_size=500').then(r => r.data),
+    queryKey: ['payroll-profiles', 'options'],
+    queryFn: () => api.get('/payroll/payroll-employee-profiles/?page_size=500').then(r => r.data.results),
   })
-  const employees: Employee[] = employeesData?.results || []
+  const employees: Employee[] = employeesData || []
 
   const { data: elementsData } = useQuery({
     queryKey: ['elements-for-lines'],
@@ -109,8 +112,8 @@ export default function PayslipLines() {
   })
 
   const selectedElement = elements.find(e => e.id === form.element)
-  const totalGross = lines.filter(l => ['BASIC', 'ALLOWANCE'].includes(l.element_category)).reduce((s, l) => s + Number(l.amount), 0)
-  const totalDeductions = lines.filter(l => l.is_deduction).reduce((s, l) => s + Number(l.amount), 0)
+  const totalGross = lines.filter(l => ['BASIC', 'ALLOWANCE'].includes(l.element_category) && !l.is_deduction).reduce((s, l) => s + Number(l.amount), 0)
+  const totalDeductions = lines.filter(l => l.is_deduction || ['DEDUCTION', 'TAX'].includes(l.element_category)).reduce((s, l) => s + Number(l.amount), 0)
 
   return (
     <AppLayout title="Payslip Lines">
@@ -125,10 +128,10 @@ export default function PayslipLines() {
               ))}
             </Select>
             <div className="flex items-center gap-2">
-              <Button variant="secondary" onClick={openCopyModal} disabled={!effectiveRunId || !otherRuns.length}>
+              <Button variant="secondary" onClick={openCopyModal} disabled={!isOpen || !otherRuns.length}>
                 <Copy size={16} /> Copy from Previous Run
               </Button>
-              <Button onClick={openCreate} disabled={!effectiveRunId}><Plus size={16} /> Add Line</Button>
+              <Button onClick={openCreate} disabled={!isOpen}><Plus size={16} /> Add Line</Button>
             </div>
           </div>
         </Card>
@@ -155,31 +158,32 @@ export default function PayslipLines() {
             <EmptyState
               icon={Receipt}
               title="No payslip lines for this run"
-              description="Add a line per employee per pay element (basic, allowance, deduction, tax, contribution) before generating payslips, or copy them from a previous run."
+              description="Use Calculate on the Payroll Runs page to fill this in. Add a line here only for something the calculation doesn't cover, then calculate again."
               action={
                 <div className="flex items-center gap-2">
-                  {!!otherRuns.length && (
+                  {isOpen && !!otherRuns.length && (
                     <Button variant="secondary" onClick={openCopyModal}><Copy size={16} />Copy from Previous Run</Button>
                   )}
-                  <Button onClick={openCreate} disabled={!effectiveRunId}><Plus size={16} />Add Line</Button>
+                  <Button onClick={openCreate} disabled={!isOpen}><Plus size={16} />Add Line</Button>
                 </div>
               }
             />
           ) : (
             <Table>
-              <Thead><tr><Th>Employee</Th><Th>Element</Th><Th>Category</Th><Th>Amount</Th><Th>Deduction</Th><Th></Th></tr></Thead>
+              <Thead><tr><Th>Employee</Th><Th>Element</Th><Th>Category</Th><Th>Amount</Th><Th>Deduction</Th><Th>Source</Th><Th></Th></tr></Thead>
               <Tbody>
                 {lines.map(l => (
                   <Tr key={l.id}>
                     <Td className="font-medium">{l.employee_name}</Td>
-                    <Td>{l.element_display}</Td>
+                    <Td>{l.element_display}{l.note && <span className="block text-xs text-gray-400">{l.note}</span>}</Td>
                     <Td><span className="text-xs bg-orange-50 text-orange-700 px-2 py-0.5 rounded">{l.element_category}</span></Td>
                     <Td className="font-semibold">{Number(l.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</Td>
                     <Td>{l.is_deduction ? '✓' : '—'}</Td>
+                    <Td className="text-xs text-gray-500">{SOURCES[l.source]}</Td>
                     <Td>
-                      <button onClick={() => window.confirm('Delete this line?') && remove.mutate(l.id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg">
+                      {isOpen && l.source !== 'ADJUSTMENT' && <button onClick={() => window.confirm('Delete this line?') && remove.mutate(l.id)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg">
                         <Trash2 size={15} />
-                      </button>
+                      </button>}
                     </Td>
                   </Tr>
                 ))}
@@ -193,7 +197,7 @@ export default function PayslipLines() {
         <form onSubmit={e => { e.preventDefault(); create.mutate(form) }} className="space-y-4">
           <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required>
             <option value="">Select employee…</option>
-            {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.employee_number} — {emp.full_name}</option>)}
+            {employees.map(emp => <option key={emp.employee} value={emp.employee}>{emp.employee_number} — {emp.employee_name}</option>)}
           </Select>
           <Select
             label="Element *"
@@ -215,7 +219,7 @@ export default function PayslipLines() {
             <input type="checkbox" checked={form.is_deduction} onChange={e => setForm(f => ({ ...f, is_deduction: e.target.checked }))} /> Is Deduction
           </label>
           {selectedElement && (selectedElement.category === 'TAX' || selectedElement.category === 'CONTRIBUTION') && (
-            <p className="text-xs text-gray-500">Tax and contribution amounts are aggregated by category automatically for payslips and GL postings — "Is Deduction" only affects the net pay deduction total.</p>
+            <p className="text-xs text-gray-500">Tax is always taken from net pay. Contributions are what the company pays on top, unless you tick &quot;Is Deduction&quot;.</p>
           )}
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setModalOpen(false)}>Cancel</Button>
@@ -227,7 +231,7 @@ export default function PayslipLines() {
       <Modal open={copyModalOpen} onClose={() => setCopyModalOpen(false)} title="Copy Payslip Lines from Previous Run">
         <div className="space-y-4">
           <p className="text-sm text-gray-500">
-            Copies every payslip line (employee, element, amount) from the selected run into the current run.
+            Copies the lines entered by hand in the selected run into the current run. Calculated lines are left out, because each month is worked out afresh.
             Employees who already have a line for a given element in this run are skipped, so it's safe to run more than once.
           </p>
           <Select label="Copy From *" value={sourceRunId} onChange={e => setSourceRunId(e.target.value)}>

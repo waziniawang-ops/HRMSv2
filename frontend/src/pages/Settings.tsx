@@ -8,6 +8,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Select, Input } from '@/components/ui/Input'
+import { WorkWeekCard } from '@/components/payroll/WorkWeekCard'
 import { useAuth } from '@/context/AuthContext'
 import api from '@/lib/api'
 
@@ -155,6 +156,8 @@ export default function Settings() {
             )}
           </CardContent>
         </Card>
+
+        <WorkWeekCard canEdit={isAdmin} />
 
         <Card>
           <CardHeader>

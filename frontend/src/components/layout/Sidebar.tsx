@@ -33,7 +33,7 @@ interface NavItem {
 // Role group shorthands
 const ADMIN = ['SYSTEM_ADMIN', 'HR_ADMIN']
 const ALL_HR = [...ADMIN, 'HR_MAKER', 'HR_CHECKER']
-const PAYROLL = [...ADMIN, 'PAYROLL_OFFICER', 'FINANCE_CHECKER']
+const PAYROLL = [...ALL_HR, 'PAYROLL_OFFICER']
 const BENEFITS_ROLES = [...ADMIN, 'BENEFITS_ADMIN', 'HR_MAKER']
 const ER_ROLES = [...ADMIN, 'ER_OFFICER']
 const HSE_ROLES = [...ADMIN, 'HSE_OFFICER']
@@ -145,7 +145,9 @@ const ALL_NAV_ITEMS: NavItem[] = [
     label: 'Payroll', icon: DollarSign, roles: PAYROLL, module: 'payroll',
     children: [
       { label: 'Calendars', path: '/payroll/calendars', roles: PAYROLL },
+      { label: 'Profiles', path: '/payroll/profiles', roles: PAYROLL },
       { label: 'Payroll Runs', path: '/payroll/runs', roles: PAYROLL },
+      { label: 'Adjustments', path: '/payroll/adjustments', roles: PAYROLL },
       { label: 'Payslip Lines', path: '/payroll/payslip-lines', roles: PAYROLL },
       { label: 'Payslips', path: '/payroll/payslips', roles: PAYROLL },
       { label: 'Elements', path: '/payroll/elements', roles: PAYROLL },

@@ -44,7 +44,7 @@ class EmployeePayrollProfileSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'employee', 'employee_name', 'employee_number',
             'calendar', 'calendar_display',
-            'bank_name', 'bank_account_number', 'bank_code',
+            'bank_name', 'bank_account_number', 'bank_code', 'pension_scheme',
             'is_active', 'workflow_request', 'created_at', 'updated_at',
         ]
         read_only_fields = ['workflow_request', 'id', 'employee_name', 'employee_number', 'calendar_display', 'created_at', 'updated_at']
@@ -62,12 +62,12 @@ class PayrollRunSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
         fields = [
             'id', 'calendar', 'calendar_display', 'period_start', 'period_end',
             'status', 'pay_date', 'total_gross', 'total_deductions', 'total_net',
-            'employee_count', 'processed_by', 'approved_by', 'approved_by_display',
+            'employee_count', 'calculation_notes', 'processed_by', 'approved_by', 'approved_by_display',
             'approved_at', 'locked_at', 'workflow_request',
             'created_by', 'created_by_display', 'created_at', 'updated_at',
         ]
         read_only_fields = ['processed_by', 'approved_by', 'workflow_request', 'created_by',
-            'id', 'total_gross', 'total_deductions', 'total_net', 'employee_count',
+            'id', 'total_gross', 'total_deductions', 'total_net', 'employee_count', 'calculation_notes',
             'approved_at', 'locked_at', 'calendar_display', 'created_by_display',
             'approved_by_display', 'created_at', 'updated_at',
         ]
@@ -93,9 +93,9 @@ class PayslipLineSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'payroll_run', 'employee', 'employee_name',
             'element', 'element_display', 'element_category',
-            'amount', 'taxable_amount', 'is_deduction',
+            'amount', 'taxable_amount', 'is_deduction', 'source', 'note',
         ]
-        read_only_fields = ['id', 'element_display', 'element_category', 'employee_name']
+        read_only_fields = ['id', 'source', 'element_display', 'element_category', 'employee_name']
 
 
 class PayslipSerializer(serializers.ModelSerializer):
@@ -108,7 +108,7 @@ class PayslipSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'payroll_run', 'payroll_period', 'employee', 'employee_name', 'employee_number',
             'basic_pay', 'total_allowances', 'gross_pay', 'total_deductions',
-            'tax_amount', 'pension_amount', 'net_pay', 'payslip_date',
+            'tax_amount', 'pension_amount', 'employer_contributions', 'net_pay', 'payslip_date',
             'is_locked', 'generated_at',
         ]
         read_only_fields = ['id', 'employee_name', 'employee_number', 'payroll_period', 'generated_at']

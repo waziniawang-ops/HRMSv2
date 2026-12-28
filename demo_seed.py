@@ -478,12 +478,12 @@ cal_monthly,_ = gc(PayrollCalendar, {'code':'CAL-MY-001'},
     name='Nexus Corp Monthly Payroll', pay_group='MONTHLY',
     frequency='Processed on 25th of each month, paid on last working day', created_by=admin_u)
 
-el_basic,_    = gc(PayrollElement, {'code':'BASIC'},      name='Basic Salary',        category='EARNING',    is_taxable=True,  is_pensionable=True,  formula={'type':'fixed','value':0}, display_order=1)
+el_basic,_    = gc(PayrollElement, {'code':'BASIC'},      name='Basic Salary',        category='BASIC',      is_taxable=True,  is_pensionable=True,  formula={'type':'fixed','value':0}, display_order=1)
 el_housing,_  = gc(PayrollElement, {'code':'ALLOW-HSNG'}, name='Housing Allowance',   category='ALLOWANCE',  is_taxable=False, is_pensionable=False, formula={'type':'fixed','value':500}, display_order=2)
 el_transport,_= gc(PayrollElement, {'code':'ALLOW-TRNSP'},name='Transport Allowance', category='ALLOWANCE',  is_taxable=False, is_pensionable=False, formula={'type':'fixed','value':300}, display_order=3)
-el_epf,_      = gc(PayrollElement, {'code':'DED-EPF-EE'}, name='EPF (Employee 9%)',   category='DEDUCTION',  is_taxable=False, is_pensionable=False, formula={'type':'percentage','value':9,'base':'BASIC'}, display_order=10)
-el_socso,_    = gc(PayrollElement, {'code':'DED-SOCSO'},  name='SOCSO',               category='DEDUCTION',  is_taxable=False, is_pensionable=False, formula={'type':'fixed','value':69.05}, display_order=11)
-el_bonus,_    = gc(PayrollElement, {'code':'BONUS-PERF'}, name='Performance Bonus',   category='EARNING',    is_taxable=True,  is_pensionable=True,  formula={'type':'fixed','value':0}, display_order=5)
+el_spk,_      = gc(PayrollElement, {'code':'SPK-EE'},     name='SPK (Employee)',      category='DEDUCTION',  is_taxable=False, is_pensionable=False, display_order=100)
+el_spk_er,_   = gc(PayrollElement, {'code':'SPK-ER'},     name='SPK (Employer)',      category='CONTRIBUTION',is_taxable=False, is_pensionable=False, display_order=200)
+el_bonus,_    = gc(PayrollElement, {'code':'BONUS-PERF'}, name='Performance Bonus',   category='ALLOWANCE',  is_taxable=True,  is_pensionable=False, formula={'type':'fixed','value':0}, display_order=5)
 
 # Payroll profiles — linked to employees and their real bank details
 for emp, bank, acc in [
@@ -493,7 +493,7 @@ for emp, bank, acc in [
     (new_emp,  'Public Bank',    '3198-2345-6789'),
 ]:
     gc(EmployeePayrollProfile, {'employee': emp},
-       calendar=cal_monthly, bank_name=bank, bank_account_number=acc,
+       calendar=cal_monthly, bank_name=bank, bank_account_number=acc, pension_scheme='SPK',
        is_active=True, created_by=admin_u)
 
 # May 2026 — PAID payroll run
@@ -502,7 +502,7 @@ period_end   = date(2026, 5, 31)
 run_may,_ = gc(PayrollRun, {'calendar': cal_monthly, 'period_start': period_start},
     period_end=period_end, status='PAID',
     pay_date=date(2026, 5, 30),
-    total_gross=Decimal('40900'), total_deductions=Decimal('4248.05'), total_net=Decimal('36651.95'),
+    total_gross=Decimal('36900'), total_deductions=Decimal('2839.00'), total_net=Decimal('34061.00'),
     employee_count=4, processed_by=admin_u, approved_by=finance_u,
     approved_at=timezone.now()-timedelta(days=22),
     locked_at=timezone.now()-timedelta(days=22), created_by=admin_u)
@@ -515,18 +515,16 @@ emp_salaries = [
     (new_emp,  Decimal('8500'), Decimal('500'), Decimal('300')),
 ]
 for emp, basic, housing, transport in emp_salaries:
-    epf_ded  = (basic * Decimal('0.09')).quantize(Decimal('0.01'))
+    spk      = (basic * Decimal('0.085')).quantize(Decimal('0.01'))   # same rate for the employer above BND 2,800
     gross    = basic + housing + transport
-    ded_tot  = epf_ded + Decimal('69.05')
-    net      = gross - ded_tot
-    for el, amt, is_ded in [(el_basic, basic, False),(el_housing, housing, False),(el_transport, transport, False),(el_epf, -epf_ded, True),(el_socso, Decimal('-69.05'), True)]:
+    for el, amt in [(el_basic, basic),(el_housing, housing),(el_transport, transport),(el_spk, spk),(el_spk_er, spk)]:
         gc(PayslipLine, {'payroll_run':run_may,'employee':emp,'element':el},
-           amount=abs(amt), taxable_amount=basic if el==el_basic else Decimal('0'), is_deduction=is_ded)
+           amount=amt, is_deduction=el==el_spk)
     gc(Payslip, {'payroll_run':run_may,'employee':emp},
        basic_pay=basic, total_allowances=housing+transport,
-       gross_pay=gross, total_deductions=ded_tot,
-       tax_amount=Decimal('0'), pension_amount=epf_ded,
-       net_pay=net, payslip_date=date(2026,5,30), is_locked=True,
+       gross_pay=gross, total_deductions=spk,
+       tax_amount=Decimal('0'), pension_amount=spk, employer_contributions=spk,
+       net_pay=gross-spk, payslip_date=date(2026,5,30), is_locked=True,
        generated_at=timezone.now()-timedelta(days=22))
 
 # Performance bonus adjustment for emp_ali (from FY2026 outcome: RM5100)
@@ -541,7 +539,7 @@ gc(PayrollGLPosting, {'payroll_run': run_may, 'gl_account': '5100-001'},
    cost_center=cc_it, posting_date=date(2026,5,30), is_posted=True,
    posted_at=timezone.now()-timedelta(days=22))
 gc(PayrollGLPosting, {'payroll_run': run_may, 'gl_account': '5100-002'},
-   description='Payroll — Allowances May 2026', amount=Decimal('3800'),
+   description='Payroll — Allowances May 2026', amount=Decimal('3500'),
    cost_center=cc_it, posting_date=date(2026,5,30), is_posted=True,
    posted_at=timezone.now()-timedelta(days=22))
 
@@ -583,14 +581,14 @@ pkg_specs = [
 pkgs = {}
 for emp, ctc, comps, eff in pkg_specs:
     pkg,_ = gc(EmployeePackage, {'employee':emp,'effective_date':eff},
-               total_ctc=ctc, currency='MYR', status='ACTIVE',
+               total_ctc=ctc, currency='BND', status='ACTIVE',
                components=comps, approved_by=finance_u,
                approved_at=timezone.now()-timedelta(days=10), created_by=admin_u)
     pkgs[emp.employee_number] = pkg
 
 # emp_ali's 8% increment from FY2026 performance — salary was RM7593 → now RM8200 (post-increment)
 old_pkg,_ = gc(EmployeePackage, {'employee':emp_ali,'effective_date':date(2024,7,1)},
-    total_ctc=Decimal('8335'), currency='MYR', status='SUPERSEDED',
+    total_ctc=Decimal('8335'), currency='BND', status='SUPERSEDED',
     components=[{'code':'SC-BASIC','amount':7593},{'code':'SC-HSNG','amount':500},{'code':'SC-TRNSP','amount':242}],
     approved_by=finance_u, approved_at=timezone.now()-timedelta(days=380), created_by=admin_u)
 gc(CompensationChange, {'employee':emp_ali,'effective_date':date(2025,7,1)},

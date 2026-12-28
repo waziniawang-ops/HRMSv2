@@ -13,7 +13,7 @@ from apps.core_hr.models import Employee
 from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import SalaryComponent, GradeBand, EmployeePackage, CompensationChange, BonusCycle, BonusAllocation
 from .serializers import (
-    SalaryComponentSerializer, GradeBandSerializer, EmployeePackageSerializer,
+    SalaryComponentSerializer, GradeBandSerializer, EmployeePackageSerializer, check_total, clean_components,
     EmployeeSalarySerializer, CompensationChangeSerializer, BonusCycleSerializer, BonusAllocationSerializer,
 )
 
@@ -48,6 +48,22 @@ class EmployeePackageViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
+    def add_breakdown(self, request, pk=None):
+        """Splits an approved package that was saved as a single figure. The approved total
+        stays as it is, so this needs no new approval."""
+        pkg = self.get_object()
+        forbid_own_record(request.user, pkg.employee)
+        if pkg.components:
+            return Response({'detail': 'This package already has a breakdown. Create a new package to change it.'}, status=400)
+        items = clean_components(request.data.get('components'))
+        check_total(items, pkg.total_ctc)
+        pkg.components = items
+        pkg.save(update_fields=['components', 'updated_at'])
+        log_action(request, 'ADD_BREAKDOWN', 'EmployeePackage', str(pkg.pk), module='compensation',
+                   after_json={'components': items})
+        return Response(self.get_serializer(pkg).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRMaker])
     def submit_for_approval(self, request, pk=None):
