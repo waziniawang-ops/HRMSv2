@@ -4,7 +4,7 @@ import {
   UserCheck, Calendar, BarChart3, GitBranch, TrendingUp,
   BookOpen, Bell, Shield, ChevronDown, ChevronRight, ScanFace, Settings2,
   DollarSign, Gift, Inbox, HeadphonesIcon, Scale, FileText, LogOut,
-  AlertTriangle, Receipt, Zap, Award, X
+  AlertTriangle, Receipt, Zap, Award, X, CircleHelp
 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -50,6 +50,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', path: '/', icon: LayoutDashboard },
   { label: 'My Payslips', path: '/my/payslips', icon: DollarSign, module: 'payroll' },
   { label: 'My Policies', path: '/my/policies', icon: FileText },
+  { label: 'Help', path: '/help', icon: CircleHelp },
   {
     label: 'Core HR', icon: Building2, roles: ALL_HR, module: 'core_hr',
     children: [
@@ -180,10 +181,10 @@ const ALL_NAV_ITEMS: NavItem[] = [
     ],
   },
   {
-    label: 'Service Desk', icon: HeadphonesIcon, roles: SD_ROLES, module: 'service_desk',
+    label: 'Service Desk', icon: HeadphonesIcon, roles: [...SD_ROLES, 'HR_CHECKER'], module: 'service_desk',
     children: [
-      { label: 'Tickets', path: '/service-desk/tickets' },
-      { label: 'Knowledge Base', path: '/service-desk/knowledge-base' },
+      { label: 'Tickets', path: '/service-desk/tickets', roles: SD_ROLES },
+      { label: 'Knowledge Base', path: '/service-desk/knowledge-base', roles: ALL_HR },
     ],
   },
   {

@@ -106,7 +106,7 @@ class KnowledgeArticleSerializer(serializers.ModelSerializer):
         model = KnowledgeArticle
         fields = [
             'id', 'category', 'category_name', 'title', 'slug', 'content',
-            'tags', 'helpful_count', 'status', 'author', 'author_display',
+            'tags', 'helpful_count', 'status', 'audience', 'author', 'author_display',
             'views_count', 'is_featured', 'published_at', 'created_at', 'updated_at',
         ]
         read_only_fields = [
@@ -115,7 +115,7 @@ class KnowledgeArticleSerializer(serializers.ModelSerializer):
         ]
 
     def get_author_display(self, obj):
-        return obj.author.get_full_name() or obj.author.username
+        return (obj.author.get_full_name() or obj.author.username) if obj.author else ''
 
     def create(self, validated_data):
         validated_data['author'] = self.context['request'].user
