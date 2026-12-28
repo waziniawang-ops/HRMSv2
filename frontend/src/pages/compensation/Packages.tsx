@@ -17,14 +17,18 @@ import { apiError } from '@/lib/apiError'
 import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
 import toast from 'react-hot-toast'
 
-type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; workflow_request: string | null; components: { component_name: string; code?: string; amount: string }[] }
+type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; approval_status: string | null; approval_comment: string; components: { component_id?: string; component_name: string; code?: string; amount: string }[] }
 interface Component { id: string; code: string; name: string; category: string }
 
 const emptyForm = { employee: '', effective_date: '', currency: 'BND' }
 
+// With the approvers. Otherwise a draft is new, or was sent back to be corrected.
+const inReview = (r: Package) => ['SUBMITTED', 'IN_REVIEW', 'RESUBMITTED'].includes(r.approval_status ?? '')
+const sentBack = (r: Package) => r.status === 'DRAFT' && ['REJECTED', 'RETURNED'].includes(r.approval_status ?? '')
+
 function actionsFor(r: Package): WorkflowAction[] {
   if (r.status !== 'DRAFT') return []
-  if (!r.workflow_request) return [{ label: 'Submit', action: 'submit_for_approval' }]
+  if (!inReview(r)) return [{ label: sentBack(r) ? 'Submit again' : 'Submit', action: 'submit_for_approval' }]
   return [
     { label: 'Approve', action: 'approve', tone: 'good' },
     { label: 'Reject', action: 'reject', tone: 'bad', reasonField: 'comment' },
@@ -37,6 +41,7 @@ export default function Packages() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<Package | null>(null)
   const [form, setForm] = useState(emptyForm)
   // Monthly amount per salary component.
   const [amounts, setAmounts] = useState<Record<string, string>>({})
@@ -63,7 +68,18 @@ export default function Packages() {
   const breakdown = usable.filter(c => Number(amounts[c.id]) > 0).map(c => ({ component_id: c.id, amount: amounts[c.id] }))
   const total = Math.round(breakdown.reduce((sum, c) => sum + Number(c.amount) * 100, 0)) / 100
 
+  function openEdit(r: Package) {
+    setEditing(r)
+    setForm({ employee: r.employee, effective_date: r.effective_date, currency: r.currency })
+    setAmounts(Object.fromEntries(usable.flatMap(c => {
+      const saved = r.components.find(x => x.component_id === c.id || x.code === c.code)
+      return saved ? [[c.id, saved.amount]] : []
+    })))
+    setModalOpen(true)
+  }
+
   function openCreate() {
+    setEditing(null)
     setForm(emptyForm)
     setAmounts({})
     api.get('/core/employees/?page_size=200').then(r => setEmployees(r.data.results || []))
@@ -71,9 +87,11 @@ export default function Packages() {
   }
 
   const create = useMutation({
-    mutationFn: (body: object) => api.post('/compensation/employee-packages/', body),
-    onSuccess: () => { toast.success('Package created'); qc.invalidateQueries({ queryKey: ['comp-packages'] }); setModalOpen(false) },
-    onError: err => toast.error(apiError(err, 'Failed to create package')),
+    mutationFn: (body: object) => editing
+      ? api.patch(`/compensation/employee-packages/${editing.id}/`, body)
+      : api.post('/compensation/employee-packages/', body),
+    onSuccess: () => { toast.success(editing ? 'Package updated' : 'Package created'); qc.invalidateQueries({ queryKey: ['comp-packages'] }); setModalOpen(false) },
+    onError: err => toast.error(apiError(err, 'Failed to save the package')),
   })
 
   const split = useMutation({
@@ -129,11 +147,22 @@ export default function Packages() {
                         <span className="block text-xs font-normal text-gray-400">{r.components.length ? r.components.map(c => `${c.component_name ?? c.code} ${Number(c.amount).toLocaleString()}`).join(' · ') : 'No breakdown'}</span>
                       </Td>
                       <Td>{r.currency}</Td>
-                      <Td><Badge status={r.status} /></Td>
+                      <Td>
+                        <Badge status={r.status} />
+                        {r.status === 'DRAFT' && inReview(r) && <span className="block mt-1 text-xs text-gray-400">with approver</span>}
+                        {sentBack(r) && (
+                          <span className="block mt-1 max-w-56 text-xs text-orange-600">
+                            {r.approval_status === 'REJECTED' ? 'Rejected' : 'Returned'}{r.approval_comment && `: ${r.approval_comment}`}
+                          </span>
+                        )}
+                      </Td>
                       <Td>
                         <div className="flex gap-2 justify-end">
                           {r.status === 'ACTIVE' && !r.components.length && (
                             <button onClick={() => { setAmounts({}); setSplitting(r) }} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200 whitespace-nowrap">Add breakdown</button>
+                          )}
+                          {r.status === 'DRAFT' && !inReview(r) && (
+                            <button onClick={() => openEdit(r)} className="text-xs px-2 py-1 bg-gray-100 text-gray-700 rounded hover:bg-gray-200">Edit</button>
                           )}
                           <WorkflowActions baseUrl="/compensation/employee-packages/" id={r.id} queryKey="comp-packages" actions={actionsFor(r)} />
                         </div>
@@ -147,12 +176,14 @@ export default function Packages() {
           )}
         </Card>
       </div>
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Compensation Package">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? `Edit Package: ${editing.employee_name}` : 'New Compensation Package'}>
         <form onSubmit={e => { e.preventDefault(); create.mutate({ ...form, components: breakdown, total_ctc: total }) }} className="space-y-4">
-          <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required>
-            <option value="">Select employee…</option>
-            {employees.map(e => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_number})</option>)}
-          </Select>
+          {!editing && (
+            <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required>
+              <option value="">Select employee…</option>
+              {employees.map(e => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_number})</option>)}
+            </Select>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Input label="Effective Date *" type="date" value={form.effective_date} onChange={e => setForm(f => ({ ...f, effective_date: e.target.value }))} required />
             <Select label="Currency" value={form.currency} onChange={e => setForm(f => ({ ...f, currency: e.target.value }))}>
@@ -163,7 +194,7 @@ export default function Packages() {
           <p className="text-sm font-semibold text-gray-900">Monthly total: {total.toLocaleString('en-MY', { minimumFractionDigits: 2 })}</p>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" loading={create.isPending}>Create Package</Button>
+            <Button type="submit" loading={create.isPending}>{editing ? 'Save Changes' : 'Create Package'}</Button>
           </div>
         </form>
       </Modal>

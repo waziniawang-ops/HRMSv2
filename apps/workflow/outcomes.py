@@ -25,6 +25,9 @@ class Outcome:
     on_approved: Optional[Handler] = None
     on_rejected: Optional[Handler] = None
     on_returned: Optional[Handler] = None
+    # record → [(label, text)]: what the approver needs to see. Shown only to whoever may
+    # decide the current step, so it may hold private figures.
+    details: Optional[Callable[[Any], list]] = None
 
     def check_open(self, record):
         if self.open_statuses is not None and record.status not in self.open_statuses:

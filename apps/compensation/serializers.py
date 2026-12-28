@@ -62,13 +62,16 @@ class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializ
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     approved_by_display = serializers.SerializerMethodField()
+    # Where its approval stands, or null if it was never sent.
+    approval_status = serializers.CharField(source='workflow_request.status', read_only=True, default=None)
+    approval_comment = serializers.SerializerMethodField()
 
     class Meta:
         model = EmployeePackage
         fields = [
             'id', 'employee', 'employee_name', 'employee_number',
             'effective_date', 'valid_to', 'total_ctc', 'currency', 'status',
-            'components', 'workflow_request', 'approved_by', 'approved_by_display',
+            'components', 'workflow_request', 'approval_status', 'approval_comment', 'approved_by', 'approved_by_display',
             'approved_at', 'created_by', 'created_at', 'updated_at',
         ]
         read_only_fields = ['workflow_request', 'approved_by',
@@ -85,6 +88,14 @@ class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializ
         if items and ('components' in data or 'total_ctc' in data):
             check_total(items, data.get('total_ctc', getattr(self.instance, 'total_ctc', None)))
         return data
+
+    def get_approval_comment(self, obj):
+        """Why it was sent back, while it is waiting to be corrected."""
+        workflow = obj.workflow_request
+        if workflow is None or workflow.status not in ('REJECTED', 'RETURNED'):
+            return ''
+        reasons = [h for h in workflow.history.all() if h.to_status == workflow.status]
+        return max(reasons, key=lambda h: h.created_at).comment if reasons else ''
 
     def get_approved_by_display(self, obj):
         if not obj.approved_by:

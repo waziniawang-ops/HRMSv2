@@ -58,6 +58,8 @@ type WFRequest = {
   record_summary: string
   /** Whether the current step is waiting for the person signed in. */
   can_act: boolean
+  /** What is being decided. Empty unless the person signed in may decide it. */
+  record_details: { label: string; value: string }[]
   maker_display: string
   status: string
   current_step: number
@@ -356,7 +358,13 @@ export default function WorkflowRequests() {
                         </Td>
                         <Td><span className="font-mono text-xs font-semibold">{r.workflow_code}</span></Td>
                         <Td className="text-sm text-gray-600">{r.module_code}</Td>
-                        <Td className="text-sm text-gray-600"><span className="block text-xs text-gray-400">{r.object_type}</span>{r.record_summary || '—'}</Td>
+                        <Td className="text-sm text-gray-600"><span className="block text-xs text-gray-400">{r.object_type}</span>{r.record_summary || '—'}
+                          {r.record_details.map(d => (
+                            <span key={d.label} className="flex justify-between gap-4 max-w-64 text-xs text-gray-700">
+                              <span>{d.label}</span><span className="font-semibold tabular-nums whitespace-nowrap">{d.value}</span>
+                            </span>
+                          ))}
+                        </Td>
                         <Td className="font-medium text-gray-900">{r.maker_display || '—'}</Td>
                         <Td className="text-center font-bold text-orange-600">{r.current_step}</Td>
                         <Td><Badge status={r.status} /></Td>
