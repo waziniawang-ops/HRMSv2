@@ -5,7 +5,9 @@ from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from apps.audit.mixins import AuditMixin
-from apps.accounts.permissions import IsHRStaff, IsInternalUser
+from rest_framework.exceptions import PermissionDenied
+from apps.accounts.guards import OwnRecordsMixin
+from apps.accounts.permissions import IsHRStaff, IsInternalUser, IsServiceDeskAgent
 from apps.audit.utils import log_action
 
 from .models import TicketCategory, HRTicket, TicketComment, KnowledgeCategory, KnowledgeArticle, SatisfactionSurvey
@@ -13,6 +15,11 @@ from .serializers import (
     TicketCategorySerializer, HRTicketSerializer, TicketCommentSerializer,
     KnowledgeCategorySerializer, KnowledgeArticleSerializer, SatisfactionSurveySerializer,
 )
+
+
+def _require_own_ticket(view, serializer):
+    if not view.has_full_access() and serializer.validated_data['ticket'].raised_by != view.request.user:
+        raise PermissionDenied('You can only add to your own tickets.')
 
 
 class TicketCategoryViewSet(AuditMixin, ModelViewSet):
@@ -27,7 +34,10 @@ class TicketCategoryViewSet(AuditMixin, ModelViewSet):
         return [IsHRStaff()]
 
 
-class HRTicketViewSet(AuditMixin, ModelViewSet):
+class HRTicketViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = None
+    owner_user_paths = ('raised_by',)
+    full_access_roles = ('SERVICE_DESK_AGENT',)
     queryset = HRTicket.objects.select_related(
         'category', 'raised_by', 'assigned_to', 'on_behalf_of__person'
     ).prefetch_related('comments').order_by('-created_at')
@@ -36,7 +46,9 @@ class HRTicketViewSet(AuditMixin, ModelViewSet):
     search_fields = ['ticket_number', 'subject']
 
     def get_permissions(self):
-        return [IsInternalUser()]
+        if self.action in ['assign', 'resolve', 'close', 'destroy']:
+            return [(IsHRStaff | IsServiceDeskAgent)()]
+        return [IsInternalUser()]  # limited to tickets they raised by OwnRecordsMixin
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def assign(self, request, pk=None):
@@ -54,7 +66,7 @@ class HRTicketViewSet(AuditMixin, ModelViewSet):
         ticket.status = HRTicket.STATUS_IN_PROGRESS
         ticket.save(update_fields=['assigned_to', 'status', 'updated_at'])
         log_action(request, 'ASSIGN', 'HRTicket', str(ticket.id), module='service_desk')
-        return Response(HRTicketSerializer(ticket).data)
+        return Response(HRTicketSerializer(ticket, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def resolve(self, request, pk=None):
@@ -66,7 +78,7 @@ class HRTicketViewSet(AuditMixin, ModelViewSet):
         ticket.resolution_notes = request.data.get('resolution_notes', '')
         ticket.save(update_fields=['status', 'resolved_at', 'resolution_notes', 'updated_at'])
         log_action(request, 'RESOLVE', 'HRTicket', str(ticket.id), module='service_desk')
-        return Response(HRTicketSerializer(ticket).data)
+        return Response(HRTicketSerializer(ticket, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def close(self, request, pk=None):
@@ -79,12 +91,13 @@ class HRTicketViewSet(AuditMixin, ModelViewSet):
             ticket.resolved_at = timezone.now()
         ticket.save(update_fields=['status', 'closed_at', 'resolved_at', 'updated_at'])
         log_action(request, 'CLOSE', 'HRTicket', str(ticket.id), module='service_desk')
-        return Response(HRTicketSerializer(ticket).data)
+        return Response(HRTicketSerializer(ticket, context={'request': request}).data)
 
     @action(detail=True, methods=['post'])
     def add_comment(self, request, pk=None):
         ticket = self.get_object()
-        serializer = TicketCommentSerializer(data=request.data, context={'request': request})
+        serializer = TicketCommentSerializer(data={**request.data.dict(), 'ticket': ticket.pk}
+                                             if hasattr(request.data, 'dict') else {**request.data, 'ticket': ticket.pk}, context={'request': request})
         serializer.is_valid(raise_exception=True)
         serializer.save(ticket=ticket)
         return Response(serializer.data, status=201)
@@ -92,11 +105,14 @@ class HRTicketViewSet(AuditMixin, ModelViewSet):
     @action(detail=False, methods=['get'])
     def my_tickets(self, request):
         qs = HRTicket.objects.filter(raised_by=request.user).order_by('-created_at')
-        serializer = HRTicketSerializer(qs, many=True)
+        serializer = HRTicketSerializer(qs, many=True, context={'request': request})
         return Response(serializer.data)
 
 
-class TicketCommentViewSet(AuditMixin, ModelViewSet):
+class TicketCommentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = None
+    owner_user_paths = ('ticket__raised_by',)
+    full_access_roles = ('SERVICE_DESK_AGENT',)
     queryset = TicketComment.objects.select_related('author', 'ticket').order_by('created_at')
     serializer_class = TicketCommentSerializer
     filterset_fields = ['ticket', 'is_internal', 'author']
@@ -104,6 +120,14 @@ class TicketCommentViewSet(AuditMixin, ModelViewSet):
 
     def get_permissions(self):
         return [IsInternalUser()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs if self.has_full_access() else qs.filter(is_internal=False)
+
+    def perform_create(self, serializer):
+        _require_own_ticket(self, serializer)
+        serializer.save()
 
 
 class KnowledgeCategoryViewSet(AuditMixin, ModelViewSet):
@@ -129,6 +153,10 @@ class KnowledgeArticleViewSet(AuditMixin, ModelViewSet):
             return [IsInternalUser()]
         return [IsHRStaff()]
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs if self.request.user.is_hr_staff else qs.filter(status=KnowledgeArticle.STATUS_PUBLISHED)
+
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def publish(self, request, pk=None):
         article = self.get_object()
@@ -146,7 +174,10 @@ class KnowledgeArticleViewSet(AuditMixin, ModelViewSet):
         return Response({'views_count': article.views_count})
 
 
-class SatisfactionSurveyViewSet(AuditMixin, ModelViewSet):
+class SatisfactionSurveyViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = None
+    owner_user_paths = ('ticket__raised_by',)
+    full_access_roles = ('SERVICE_DESK_AGENT',)
     queryset = SatisfactionSurvey.objects.select_related('ticket').order_by('-submitted_at')
     serializer_class = SatisfactionSurveySerializer
     filterset_fields = ['ticket']
@@ -154,3 +185,7 @@ class SatisfactionSurveyViewSet(AuditMixin, ModelViewSet):
 
     def get_permissions(self):
         return [IsInternalUser()]
+
+    def perform_create(self, serializer):
+        _require_own_ticket(self, serializer)
+        serializer.save()

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import (
     PerformanceCycle, CompetencyModel, Competency, GoalPlan, Goal, GoalProgress,
     ReviewForm, ReviewRating, CalibrationSession, CalibratedRating,
@@ -60,7 +61,9 @@ class GoalSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
-class GoalPlanSerializer(serializers.ModelSerializer):
+class GoalPlanSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('HR_APPROVED', 'ACTIVE'), ('ACTIVE', 'COMPLETED')}
+
     goals = GoalSerializer(many=True, read_only=True)
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     cycle_name = serializers.CharField(source='cycle.name', read_only=True)
@@ -82,7 +85,9 @@ class ReviewRatingSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at']
 
 
-class ReviewFormSerializer(serializers.ModelSerializer):
+class ReviewFormSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('DRAFT', 'IN_PROGRESS')}
+
     ratings = ReviewRatingSerializer(many=True, read_only=True)
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     reviewer_name = serializers.SerializerMethodField()

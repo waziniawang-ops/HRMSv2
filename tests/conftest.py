@@ -99,3 +99,42 @@ def checker_client(api_client, hr_checker):
     refresh = RefreshToken.for_user(hr_checker)
     api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {str(refresh.access_token)}')
     return api_client
+
+
+# ── People with a login and an employee record, each with their own client ────
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    from django.core.cache import cache
+    cache.clear()
+
+
+@pytest.fixture
+def person(db):
+    """person('ali') or person('ali', 'HR_MAKER', manager=boss) → a signed-in client
+    with .user and .employee."""
+    import datetime
+    from apps.core_hr.models import Employee, Person
+
+    def make(username, role='EMPLOYEE', manager=None, employee=True, **user_fields):
+        user = User.objects.create_user(
+            username=username, email=f'{username}@hrms.test', password='TestPass123!',
+            role=role, **{'user_type': 'INTERNAL', **user_fields},
+        )
+        client = APIClient()
+        client.force_authenticate(user)
+        client.user = user
+        if employee:
+            client.employee = Employee.objects.create(
+                person=Person.objects.create(user=user, legal_name=username, email=user.email),
+                employee_number=username, hire_date=datetime.date(2024, 1, 1),
+                employment_status='ACTIVE', manager=manager.employee if manager else None,
+            )
+        return client
+    return make
+
+
+@pytest.fixture
+def workflow_rules(db):
+    from django.core.management import call_command
+    call_command('seed_workflow_rules', missing_only=True, verbosity=0)

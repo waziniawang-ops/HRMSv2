@@ -12,6 +12,9 @@ set -euo pipefail
 python manage.py migrate --no-input
 echo "Migrations complete."
 
+# Approvals need their rules; existing (customised) ones are left alone.
+python manage.py seed_workflow_rules --missing-only
+
 python - <<'PY'
 import os
 import django

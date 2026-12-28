@@ -6,17 +6,19 @@ from django.utils import timezone
 from rest_framework import generics, status, permissions
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.audit.utils import log_action
 from . import oauth
+from .lockout import is_locked
 from .models import CustomUser, Role
 from .serializers import (
     RegisterSerializer, LoginSerializer, UserSerializer,
     UserCreateSerializer, ChangePasswordSerializer, RoleSerializer,
 )
-from .permissions import IsSystemAdmin
+from .role_rules import check_can_grant, check_can_manage
 
 
 class IsHRAdmin(permissions.BasePermission):
@@ -29,6 +31,8 @@ class IsHRAdmin(permissions.BasePermission):
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'register'
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -57,7 +61,12 @@ class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request):
-        serializer = LoginSerializer(data=request.data)
+        if is_locked(request.data.get('username')):
+            return Response(
+                {'detail': f'Too many failed attempts. Try again in {settings.LOGIN_LOCKOUT_MINUTES} minutes.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        serializer = LoginSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data['user']
         refresh = RefreshToken.for_user(user)
@@ -140,7 +149,12 @@ class OAuthCallbackView(APIView):
 
         # No auto-provisioning: an admin must already have created a user with
         # this email — a successful IdP login alone never grants an account.
-        user = CustomUser.objects.filter(email__iexact=email, is_active=True).first()
+        # Staff accounts only, and never a guess between two with the same email:
+        # applicants choose their own address when they register.
+        matches = list(CustomUser.objects.filter(
+            email__iexact=email, is_active=True, user_type=CustomUser.USER_TYPE_INTERNAL,
+        )[:2])
+        user = matches[0] if len(matches) == 1 else None
         if not user:
             log_action(request, 'OAUTH_LOGIN_NO_ACCOUNT', 'CustomUser', extra={'email': email})
             return HttpResponseRedirect(_frontend_login_redirect('oauth_no_account'))
@@ -171,7 +185,26 @@ class ChangePasswordView(APIView):
         request.user.set_password(serializer.validated_data['new_password'])
         request.user.save()
         log_action(request, 'PASSWORD_CHANGED', 'CustomUser', str(request.user.id))
-        return Response({'detail': 'Password changed successfully.'})
+        # Existing tokens are tied to the old password (CHECK_REVOKE_TOKEN), so
+        # every other session ends here; this one continues on a new pair.
+        refresh = RefreshToken.for_user(request.user)
+        return Response({
+            'detail': 'Password changed successfully.',
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
+        })
+
+
+def _requested_roles(serializer):
+    data = serializer.validated_data
+    return {code for code in [data.get('role'), *(data.get('role_codes') or [])] if code}
+
+
+def _account_snapshot(user):
+    return {
+        'username': user.username, 'email': user.email, 'user_type': user.user_type,
+        'role': user.role, 'roles': sorted(user.role_codes), 'is_active': user.is_active,
+    }
 
 
 class UserListView(generics.ListCreateAPIView):
@@ -185,6 +218,12 @@ class UserListView(generics.ListCreateAPIView):
             return UserCreateSerializer
         return UserSerializer
 
+    def perform_create(self, serializer):
+        check_can_grant(self.request.user, _requested_roles(serializer))
+        user = serializer.save()
+        log_action(self.request, 'CREATE', 'CustomUser', str(user.pk), module='accounts',
+                   after_json=_account_snapshot(user))
+
 
 class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = CustomUser.objects.prefetch_related('roles').all()
@@ -194,6 +233,24 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.method in ['PUT', 'PATCH']:
             return UserCreateSerializer
         return UserSerializer
+
+    def perform_update(self, serializer):
+        target = serializer.instance
+        check_can_manage(self.request.user, target)
+        check_can_grant(self.request.user, _requested_roles(serializer))
+        before = _account_snapshot(target)
+        user = serializer.save()
+        # Drop the prefetched roles so the snapshot shows the new ones.
+        user = CustomUser.objects.get(pk=user.pk)
+        log_action(self.request, 'UPDATE', 'CustomUser', str(user.pk), module='accounts',
+                   before_json=before, after_json=_account_snapshot(user),
+                   extra={'password_reset': 'password' in self.request.data})
+
+    def perform_destroy(self, instance):
+        check_can_manage(self.request.user, instance)
+        before, pk = _account_snapshot(instance), str(instance.pk)
+        instance.delete()
+        log_action(self.request, 'DELETE', 'CustomUser', pk, module='accounts', before_json=before)
 
 
 class RoleListView(generics.ListAPIView):
@@ -243,6 +300,9 @@ class UserRolesView(APIView):
                 {'detail': f'Unknown role codes: {invalid}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        check_can_manage(request.user, user)
+        check_can_grant(request.user, role_codes)
 
         # Primary role always stays in M2M; combine with submitted list
         codes_to_set = set(role_codes)

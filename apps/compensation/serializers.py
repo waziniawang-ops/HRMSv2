@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from apps.core_hr.models import Employee
 from .models import SalaryComponent, GradeBand, EmployeePackage, CompensationChange, BonusCycle, BonusAllocation
 
@@ -26,7 +27,7 @@ class GradeBandSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'grade_display', 'component_display', 'updated_at']
 
 
-class EmployeePackageSerializer(serializers.ModelSerializer):
+class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     approved_by_display = serializers.SerializerMethodField()
@@ -39,7 +40,7 @@ class EmployeePackageSerializer(serializers.ModelSerializer):
             'components', 'workflow_request', 'approved_by', 'approved_by_display',
             'approved_at', 'created_by', 'created_at', 'updated_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['workflow_request', 'approved_by',
             'id', 'employee_name', 'employee_number', 'approved_by_display',
             'approved_at', 'created_by', 'created_at', 'updated_at',
         ]
@@ -68,7 +69,11 @@ class EmployeeSalarySerializer(serializers.ModelSerializer):
         ]
 
 
-class CompensationChangeSerializer(serializers.ModelSerializer):
+class CompensationChangeSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    # No approval action exists for these yet: makers submit, HR Admin decides.
+    manual_transitions = {('DRAFT', 'SUBMITTED'), ('SUBMITTED', 'DRAFT')}
+    controlled_exempt_roles = ('HR_ADMIN', 'SYSTEM_ADMIN')
+
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     created_by_display = serializers.SerializerMethodField()
 
@@ -80,7 +85,7 @@ class CompensationChangeSerializer(serializers.ModelSerializer):
             'status', 'workflow_request', 'created_by', 'created_by_display',
             'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'employee_name', 'created_by', 'created_by_display', 'created_at', 'updated_at']
+        read_only_fields = ['workflow_request', 'id', 'employee_name', 'created_by', 'created_by_display', 'created_at', 'updated_at']
 
     def get_created_by_display(self, obj):
         if not obj.created_by:
@@ -88,7 +93,7 @@ class CompensationChangeSerializer(serializers.ModelSerializer):
         return obj.created_by.get_full_name() or obj.created_by.username
 
 
-class BonusCycleSerializer(serializers.ModelSerializer):
+class BonusCycleSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     created_by_display = serializers.SerializerMethodField()
     allocation_count = serializers.SerializerMethodField()
 
@@ -99,7 +104,7 @@ class BonusCycleSerializer(serializers.ModelSerializer):
             'status', 'approved_by', 'approved_at', 'created_by', 'created_by_display',
             'allocation_count', 'created_at', 'updated_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['approved_by',
             'id', 'approved_at', 'created_by', 'created_by_display', 'allocation_count', 'created_at', 'updated_at',
         ]
 
@@ -112,7 +117,9 @@ class BonusCycleSerializer(serializers.ModelSerializer):
         return obj.allocations.count()
 
 
-class BonusAllocationSerializer(serializers.ModelSerializer):
+class BonusAllocationSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('status', 'approved_amount')
+
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     cycle_name = serializers.CharField(source='cycle.name', read_only=True)
@@ -125,7 +132,7 @@ class BonusAllocationSerializer(serializers.ModelSerializer):
             'recommended_amount', 'approved_amount', 'performance_rating', 'status',
             'notes', 'recommended_by', 'approved_by', 'approved_by_display', 'created_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['recommended_by', 'approved_by',
             'id', 'employee_name', 'employee_number', 'cycle_name', 'approved_by_display', 'created_at',
         ]
 

@@ -26,12 +26,12 @@ export default function ProfileChanges() {
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page) })
       if (statusFilter) params.set('status', statusFilter)
-      return api.get(`/ess/profile-change-requests/?${params}`).then(r => r.data)
+      return api.get(`/ess/profile-changes/?${params}`).then(r => r.data)
     },
   })
 
   const doAction = useMutation({
-    mutationFn: ({ id, action, notes }: { id: string; action: string; notes?: string }) => api.post(`/ess/profile-change-requests/${id}/${action}/`, { review_notes: notes }),
+    mutationFn: ({ id, action, notes }: { id: string; action: string; notes?: string }) => api.post(`/ess/profile-changes/${id}/${action}/`, { review_notes: notes }),
     onSuccess: () => { toast.success('Done'); qc.invalidateQueries({ queryKey: ['profile-changes'] }) },
     onError: () => toast.error('Action failed'),
   })

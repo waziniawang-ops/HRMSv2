@@ -1,5 +1,8 @@
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
@@ -13,6 +16,17 @@ from .serializers import (
     WorkflowCommentSerializer, WorkflowActionSerializer, WorkflowRejectSerializer,
     WorkflowAttachmentSerializer, WorkflowActorSerializer,
 )
+
+
+def visible_requests(user):
+    """HR sees every request; anyone else the ones they raised, were added to,
+    or hold an approver role for."""
+    qs = WorkflowRequest.objects.select_related('workflow_rule', 'maker_user')
+    if user.is_hr_staff:
+        return qs
+    return qs.filter(
+        Q(maker_user=user) | Q(actors__user=user) | Q(steps__approver_role__in=user.role_codes)
+    ).distinct()
 
 
 class WorkflowRuleViewSet(AuditMixin, ModelViewSet):
@@ -35,11 +49,7 @@ class WorkflowRequestListView(generics.ListAPIView):
     search_fields = ['object_id']
 
     def get_queryset(self):
-        user = self.request.user
-        qs = WorkflowRequest.objects.select_related('workflow_rule', 'maker_user')
-        if not user.is_hr_staff:
-            qs = qs.filter(maker_user=user)
-        return qs.order_by('-created_at')
+        return visible_requests(self.request.user).order_by('-created_at')
 
 
 class WorkflowRequestDetailView(generics.RetrieveAPIView):
@@ -47,18 +57,16 @@ class WorkflowRequestDetailView(generics.RetrieveAPIView):
     permission_classes = [IsInternalUser]
 
     def get_queryset(self):
-        user = self.request.user
-        qs = WorkflowRequest.objects.select_related('workflow_rule', 'maker_user')
-        if not user.is_hr_staff:
-            qs = qs.filter(maker_user=user)
-        return qs
+        return visible_requests(self.request.user)
 
 
 class WorkflowSubmitView(APIView):
     permission_classes = [IsInternalUser]
 
     def post(self, request, pk):
-        wf_request = WorkflowRequest.objects.get(pk=pk)
+        wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
+        if wf_request.maker_user_id != request.user.pk and not request.user.is_hr_staff:
+            raise PermissionDenied('Only the person who raised this request can submit it.')
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.submit(request, wf_request)
         return Response(WorkflowRequestSerializer(wf_request).data)
@@ -70,7 +78,7 @@ class WorkflowApproveView(APIView):
     def post(self, request, pk):
         serializer = WorkflowActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        wf_request = WorkflowRequest.objects.get(pk=pk)
+        wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.approve(request, wf_request, serializer.validated_data.get('comment', ''))
         return Response(WorkflowRequestSerializer(wf_request).data)
@@ -82,7 +90,7 @@ class WorkflowRejectView(APIView):
     def post(self, request, pk):
         serializer = WorkflowRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        wf_request = WorkflowRequest.objects.get(pk=pk)
+        wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.reject(request, wf_request, serializer.validated_data['comment'])
         return Response(WorkflowRequestSerializer(wf_request).data)
@@ -94,7 +102,7 @@ class WorkflowReturnView(APIView):
     def post(self, request, pk):
         serializer = WorkflowRejectSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        wf_request = WorkflowRequest.objects.get(pk=pk)
+        wf_request = get_object_or_404(visible_requests(request.user), pk=pk)
         engine = WorkflowEngine(wf_request.workflow_rule.workflow_code)
         wf_request = engine.return_for_amendment(request, wf_request, serializer.validated_data['comment'])
         return Response(WorkflowRequestSerializer(wf_request).data)
@@ -102,9 +110,10 @@ class WorkflowReturnView(APIView):
 
 class WorkflowAddCommentView(generics.CreateAPIView):
     serializer_class = WorkflowCommentSerializer
+    permission_classes = [IsInternalUser]
 
     def perform_create(self, serializer):
-        wf_request = WorkflowRequest.objects.get(pk=self.kwargs['pk'])
+        wf_request = get_object_or_404(visible_requests(self.request.user), pk=self.kwargs['pk'])
         serializer.save(workflow_request=wf_request, user=self.request.user)
 
 
@@ -116,6 +125,18 @@ class WorkflowAttachmentViewSet(AuditMixin, ModelViewSet):
 
     def get_permissions(self):
         return [IsInternalUser()]
+
+    def get_queryset(self):
+        return super().get_queryset().filter(workflow_request__in=visible_requests(self.request.user))
+
+    def perform_create(self, serializer):
+        get_object_or_404(visible_requests(self.request.user), pk=serializer.validated_data['workflow_request'].pk)
+        super().perform_create(serializer)
+
+    def perform_destroy(self, instance):
+        if instance.uploaded_by_id != self.request.user.pk and not self.request.user.is_hr_staff:
+            raise PermissionDenied('You can only remove files you uploaded.')
+        super().perform_destroy(instance)
 
 
 class WorkflowActorViewSet(AuditMixin, ModelViewSet):

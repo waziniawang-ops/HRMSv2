@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import ClaimType, ExpensePolicy, ClaimRequest, ClaimLine, ClaimReceipt, TravelRequest
 
 
@@ -46,7 +47,7 @@ class ClaimLineSerializer(serializers.ModelSerializer):
             'expense_date', 'quantity', 'unit_price', 'amount', 'currency',
             'is_approved', 'remarks',
         ]
-        read_only_fields = ['id']
+        read_only_fields = ['id', 'is_approved']
 
 
 class ClaimReceiptSerializer(serializers.ModelSerializer):
@@ -56,7 +57,8 @@ class ClaimReceiptSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'uploaded_at']
 
 
-class ClaimRequestSerializer(serializers.ModelSerializer):
+class ClaimRequestSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('DRAFT', 'CANCELLED'), ('SUBMITTED', 'CANCELLED')}
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
@@ -86,7 +88,8 @@ class ClaimRequestSerializer(serializers.ModelSerializer):
         return obj.lines.count()
 
 
-class TravelRequestSerializer(serializers.ModelSerializer):
+class TravelRequestSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('DRAFT', 'CANCELLED'), ('SUBMITTED', 'CANCELLED')}
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     employee_number = serializers.CharField(source='employee.employee_number', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)

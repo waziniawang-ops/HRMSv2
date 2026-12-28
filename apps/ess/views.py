@@ -7,6 +7,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
 
 from .models import ESSRequestType, ESSRequest, ProfileChangeRequest, ManagerDelegation
 from .serializers import (
@@ -29,7 +30,7 @@ class ESSRequestTypeViewSet(AuditMixin, ModelViewSet):
         return [IsHRStaff()]
 
 
-class ESSRequestViewSet(AuditMixin, ModelViewSet):
+class ESSRequestViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     queryset = ESSRequest.objects.select_related(
         'employee__person', 'request_type', 'resolved_by'
     ).order_by('-created_at')
@@ -38,7 +39,7 @@ class ESSRequestViewSet(AuditMixin, ModelViewSet):
     search_fields = ['subject']
 
     def get_permissions(self):
-        if self.action in ['create', 'my_requests']:
+        if self.action in ['create', 'my_requests', 'submit']:
             return [IsInternalUser()]
         if self.action in ['list', 'retrieve']:
             return [IsInternalUser()]
@@ -86,7 +87,8 @@ class ESSRequestViewSet(AuditMixin, ModelViewSet):
         return Response(serializer.data)
 
 
-class ProfileChangeRequestViewSet(AuditMixin, ModelViewSet):
+class ProfileChangeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('PENDING',)
     queryset = ProfileChangeRequest.objects.select_related(
         'employee__person', 'reviewed_by'
     ).order_by('-created_at')
@@ -103,6 +105,7 @@ class ProfileChangeRequestViewSet(AuditMixin, ModelViewSet):
         obj = self.get_object()
         if obj.status != ProfileChangeRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
+        forbid_own_record(request.user, obj.employee)
         obj.status = ProfileChangeRequest.STATUS_APPROVED
         obj.reviewed_by = request.user
         obj.review_notes = request.data.get('review_notes', '')
@@ -123,7 +126,7 @@ class ProfileChangeRequestViewSet(AuditMixin, ModelViewSet):
         return Response(ProfileChangeRequestSerializer(obj).data)
 
 
-class PolicyAcknowledgementViewSet(AuditMixin, ModelViewSet):
+class PolicyAcknowledgementViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     queryset = PolicyAcknowledgement.objects.select_related(
         'employee__person', 'policy'
     ).order_by('-acknowledged_at')
@@ -135,11 +138,14 @@ class PolicyAcknowledgementViewSet(AuditMixin, ModelViewSet):
         return [IsInternalUser()]
 
     def perform_create(self, serializer):
+        self.check_ownership(serializer)
         ip = self.request.META.get('REMOTE_ADDR')
         serializer.save(ip_address=ip)
 
 
-class ManagerDelegationViewSet(AuditMixin, ModelViewSet):
+class ManagerDelegationViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = 'delegator'
+    owner_user_paths = ('delegate__person__user',)
     queryset = ManagerDelegation.objects.select_related(
         'delegator__person', 'delegate__person', 'created_by'
     ).order_by('-valid_from')

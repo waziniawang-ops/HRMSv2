@@ -61,11 +61,9 @@ class OnboardingCaseSerializer(serializers.ModelSerializer):
             'assigned_hr', 'assigned_hr_display', 'hr_verified_at', 'completed_at', 'notes',
             'completion_percentage', 'created_at', 'updated_at', 'tasks',
         ]
+        read_only_fields = ['id', 'hr_verified_at', 'completed_at', 'created_at', 'updated_at']
 
     def get_assigned_hr_display(self, obj):
         if obj.assigned_hr:
             return obj.assigned_hr.get_full_name() or obj.assigned_hr.username
         return None
-        read_only_fields = [
-            'id', 'hr_verified_at', 'hr_verified_by', 'completed_at', 'created_at', 'updated_at'
-        ]

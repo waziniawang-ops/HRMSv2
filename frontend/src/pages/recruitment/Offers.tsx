@@ -16,6 +16,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { fmt, currency } from '@/lib/utils'
 import { useCurrency } from '@/hooks/useCurrency'
 import api from '@/lib/api'
+import { apiError } from '@/lib/apiError'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
 import { useAuth } from '@/context/AuthContext'
 
 interface Offer {
@@ -40,7 +42,7 @@ interface Grade { id: string; grade_code: string; grade_name: string }
 interface ApiList<T> { count: number; results: T[] }
 
 const PAGE_SIZE = 15
-const OFFER_STATUSES = ['DRAFT', 'PENDING', 'APPROVED', 'EXTENDED', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'WITHDRAWN']
+const OFFER_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'SENT', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'REVOKED']
 const EMP_TYPES = ['PERMANENT', 'CONTRACT', 'PART_TIME', 'INTERNSHIP', 'FREELANCE']
 
 const emptyForm = {
@@ -53,13 +55,14 @@ const emptyForm = {
   employment_type: 'PERMANENT',
   start_date: '',
   expiry_date: '',
-  status: 'DRAFT',
 }
 
 export default function Offers() {
   const qc = useQueryClient()
   const { user } = useAuth()
-  const canEdit = ['SYSTEM_ADMIN', 'HR_ADMIN', 'HR_MAKER', 'HR_CHECKER', 'RECRUITER'].some(r => user?.roles?.includes(r) ?? user?.role === r)
+  const has = (...roles: string[]) => roles.some(r => user?.roles?.includes(r) ?? user?.role === r)
+  const canEdit = has('SYSTEM_ADMIN', 'HR_ADMIN', 'HR_MAKER', 'RECRUITER')
+  const canApprove = has('SYSTEM_ADMIN', 'HR_ADMIN', 'HR_CHECKER', 'FINANCE_CHECKER')
   const { symbol } = useCurrency()
   const [page, setPage] = useState(1)
   const [statusFilter, setStatusFilter] = useState('')
@@ -94,19 +97,19 @@ export default function Offers() {
   const create = useMutation({
     mutationFn: (body: typeof emptyForm) => api.post('/recruitment/offers/', body),
     onSuccess: () => { toast.success('Offer created'); qc.invalidateQueries({ queryKey: ['offers'] }); closeModal() },
-    onError: () => toast.error('Failed to create offer'),
+    onError: err => toast.error(apiError(err, 'Failed to create offer')),
   })
 
   const update = useMutation({
     mutationFn: ({ id, ...body }: typeof emptyForm & { id: string }) => api.patch(`/recruitment/offers/${id}/`, body),
     onSuccess: () => { toast.success('Offer updated'); qc.invalidateQueries({ queryKey: ['offers'] }); closeModal() },
-    onError: () => toast.error('Failed to update offer'),
+    onError: err => toast.error(apiError(err, 'Failed to update offer')),
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/recruitment/offers/${id}/`),
     onSuccess: () => { toast.success('Offer deleted'); qc.invalidateQueries({ queryKey: ['offers'] }) },
-    onError: () => toast.error('Cannot delete offer'),
+    onError: err => toast.error(apiError(err, 'Cannot delete offer')),
   })
 
   function openCreate() { setEditing(null); setForm(emptyForm); setModalOpen(true) }
@@ -122,7 +125,6 @@ export default function Offers() {
       employment_type: o.employment_type,
       start_date: o.start_date ?? '',
       expiry_date: o.expiry_date ?? '',
-      status: o.status,
     })
     setModalOpen(true)
   }
@@ -137,8 +139,23 @@ export default function Offers() {
       start_date: form.start_date || null,
       expiry_date: form.expiry_date || null,
     }
-    if (editing) update.mutate({ id: editing.id, ...payload } as unknown as typeof emptyForm & { id: string })
+    // The form has no allowances field, so leave the stored ones alone.
+    if (editing) update.mutate({ id: editing.id, ...payload, allowances: undefined } as unknown as typeof emptyForm & { id: string })
     else create.mutate(payload as unknown as typeof emptyForm)
+  }
+
+  function actionsFor(o: Offer): WorkflowAction[] {
+    if (o.status === 'DRAFT' && canEdit) return [{ label: 'Submit', action: 'submit_for_approval' }]
+    if (o.status === 'SUBMITTED' && canApprove) return [
+      { label: 'Approve', action: 'approve', tone: 'good' },
+      { label: 'Reject', action: 'reject', tone: 'bad', reasonField: 'comment' },
+    ]
+    if (o.status === 'APPROVED' && canEdit) return [{ label: 'Send', action: 'send' }]
+    if (o.status === 'SENT' && canEdit) return [
+      { label: 'Accepted', action: 'accept', tone: 'good', confirm: `Record that ${o.applicant_name} accepted this offer? This starts onboarding.` },
+      { label: 'Declined', action: 'decline', tone: 'bad', reasonField: 'reason' },
+    ]
+    return []
   }
 
   function handleDelete(o: Offer) {
@@ -192,12 +209,13 @@ export default function Offers() {
                       <Td>{fmt(o.start_date)}</Td>
                       <Td><Badge status={o.status} /></Td>
                       <Td>
-                        {canEdit && (
                           <div className="flex items-center gap-2 justify-end">
+                            <WorkflowActions baseUrl="/recruitment/offers/" id={o.id} queryKey="offers" actions={actionsFor(o)} />
+                            {canEdit && o.status === 'DRAFT' && <>
                             <button onClick={() => openEdit(o)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" title="Edit"><Pencil size={15} /></button>
                             <button onClick={() => handleDelete(o)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={15} /></button>
+                            </>}
                           </div>
-                        )}
                       </Td>
                     </Tr>
                   ))}
@@ -232,9 +250,6 @@ export default function Offers() {
           <div className="grid grid-cols-2 gap-4">
             <Select label="Employment Type" value={form.employment_type} onChange={set('employment_type')}>
               {EMP_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-            </Select>
-            <Select label="Status" value={form.status} onChange={set('status')}>
-              {OFFER_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </Select>
           </div>
           <div className="grid grid-cols-2 gap-4">

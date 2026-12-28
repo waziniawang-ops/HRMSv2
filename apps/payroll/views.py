@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, forbid_own_record
 from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsHRMaker, IsSystemAdmin, IsInternalUser
 from apps.core_hr.models import SystemSetting
 
@@ -180,7 +181,8 @@ class EmployeePayrollProfileViewSet(AuditMixin, ModelViewSet):
         serializer.save(created_by=self.request.user)
 
 
-class PayrollRunViewSet(AuditMixin, ModelViewSet):
+class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT', 'PROCESSING')
     queryset = PayrollRun.objects.select_related('calendar', 'created_by', 'approved_by').order_by('-period_start')
     serializer_class = PayrollRunSerializer
     permission_classes = [IsHRStaff]
@@ -482,7 +484,10 @@ class PayrollRunViewSet(AuditMixin, ModelViewSet):
         return Response({'sent': count})
 
 
-class PayslipLineViewSet(AuditMixin, ModelViewSet):
+class PayslipLineViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    # Pay figures are final once the run is approved.
+    frozen_by = 'payroll_run'
+    editable_statuses = ('DRAFT', 'PROCESSING', 'LOCKED')
     queryset = PayslipLine.objects.select_related(
         'employee__person', 'element', 'payroll_run'
     ).order_by('element__display_order')
@@ -501,7 +506,8 @@ class PayslipViewSet(AuditMixin, ModelViewSet):
     http_method_names = ['get', 'head', 'options']
 
 
-class PayrollAdjustmentViewSet(AuditMixin, ModelViewSet):
+class PayrollAdjustmentViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('PENDING',)
     queryset = PayrollAdjustment.objects.select_related(
         'employee__person', 'element', 'payroll_run'
     ).order_by('-created_at')
@@ -517,6 +523,7 @@ class PayrollAdjustmentViewSet(AuditMixin, ModelViewSet):
         adj = self.get_object()
         if adj.status != PayrollAdjustment.STATUS_PENDING:
             return Response({'detail': 'Only pending adjustments can be approved.'}, status=400)
+        forbid_own_record(request.user, adj.employee)
         adj.status = PayrollAdjustment.STATUS_APPROVED
         adj.approved_by = request.user
         adj.save(update_fields=['status', 'approved_by', 'updated_at'])
@@ -532,7 +539,9 @@ class PayrollAdjustmentViewSet(AuditMixin, ModelViewSet):
         return Response(PayrollAdjustmentSerializer(adj).data)
 
 
-class PayrollGLPostingViewSet(AuditMixin, ModelViewSet):
+class PayrollGLPostingViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    status_field = 'is_posted'
+    editable_statuses = (False,)
     queryset = PayrollGLPosting.objects.select_related('payroll_run', 'cost_center').order_by('posting_date')
     serializer_class = PayrollGLPostingSerializer
     permission_classes = [IsHRStaff]

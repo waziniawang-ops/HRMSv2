@@ -10,5 +10,5 @@ export const APP_TAGLINE = import.meta.env.VITE_APP_TAGLINE || 'Enterprise HR Pl
 export const CURRENT_YEAR = new Date().getFullYear()
 
 // The login page's demo-credentials panel lists every seeded username and the
-// shared demo password — fine for the flagship demo, never for a real tenant.
-export const SHOW_DEMO_CREDENTIALS = import.meta.env.VITE_SHOW_DEMO_CREDENTIALS !== 'false'
+// shared demo password, so it only shows on builds that ask for it.
+export const SHOW_DEMO_CREDENTIALS = import.meta.env.VITE_SHOW_DEMO_CREDENTIALS === 'true'

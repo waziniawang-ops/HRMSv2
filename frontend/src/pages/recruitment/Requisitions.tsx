@@ -15,6 +15,9 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { fmt } from '@/lib/utils'
 import api from '@/lib/api'
+import { apiError } from '@/lib/apiError'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
+import { useAuth } from '@/context/AuthContext'
 
 interface Requisition {
   id: string
@@ -43,11 +46,14 @@ const emptyForm = {
   headcount: '1',
   justification: '',
   target_start_date: '',
-  status: 'DRAFT',
 }
 
 export default function Requisitions() {
   const qc = useQueryClient()
+  const { user } = useAuth()
+  const has = (...roles: string[]) => roles.some(r => user?.roles?.includes(r) ?? user?.role === r)
+  const canEdit = has('HR_MAKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
+  const canApprove = has('HR_CHECKER', 'HIRING_MANAGER', 'MANAGER', 'HR_ADMIN', 'SYSTEM_ADMIN')
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -74,19 +80,19 @@ export default function Requisitions() {
   const create = useMutation({
     mutationFn: (body: typeof emptyForm) => api.post('/recruitment/requisitions/', body),
     onSuccess: () => { toast.success('Requisition created'); qc.invalidateQueries({ queryKey: ['requisitions'] }); closeModal() },
-    onError: () => toast.error('Failed to create requisition'),
+    onError: err => toast.error(apiError(err, 'Failed to create requisition')),
   })
 
   const update = useMutation({
     mutationFn: ({ id, ...body }: typeof emptyForm & { id: string }) => api.patch(`/recruitment/requisitions/${id}/`, body),
     onSuccess: () => { toast.success('Requisition updated'); qc.invalidateQueries({ queryKey: ['requisitions'] }); closeModal() },
-    onError: () => toast.error('Failed to update requisition'),
+    onError: err => toast.error(apiError(err, 'Failed to update requisition')),
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/recruitment/requisitions/${id}/`),
     onSuccess: () => { toast.success('Requisition deleted'); qc.invalidateQueries({ queryKey: ['requisitions'] }) },
-    onError: () => toast.error('Cannot delete — requisition may have linked postings'),
+    onError: err => toast.error(apiError(err, 'Cannot delete — requisition may have linked postings')),
   })
 
   function openCreate() { setEditing(null); setForm(emptyForm); setModalOpen(true) }
@@ -98,7 +104,6 @@ export default function Requisitions() {
       headcount: String(r.headcount),
       justification: r.justification ?? '',
       target_start_date: r.target_start_date ?? '',
-      status: r.status,
     })
     setModalOpen(true)
   }
@@ -114,6 +119,15 @@ export default function Requisitions() {
     }
     if (editing) update.mutate({ id: editing.id, ...payload } as unknown as typeof emptyForm & { id: string })
     else create.mutate(payload as unknown as typeof emptyForm)
+  }
+
+  function actionsFor(r: Requisition): WorkflowAction[] {
+    if (r.status === 'DRAFT' && canEdit) return [{ label: 'Submit', action: 'submit' }]
+    if (r.status === 'SUBMITTED' && canApprove) return [
+      { label: 'Approve', action: 'approve', tone: 'good' },
+      { label: 'Reject', action: 'reject', tone: 'bad', reasonField: 'comment' },
+    ]
+    return []
   }
 
   function handleDelete(r: Requisition) {
@@ -133,7 +147,7 @@ export default function Requisitions() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle>Recruitment Requisitions</CardTitle>
-              <Button onClick={openCreate}><Plus size={16} />New Requisition</Button>
+              {canEdit && <Button onClick={openCreate}><Plus size={16} />New Requisition</Button>}
             </div>
           </CardHeader>
           <CardContent className="px-6 pb-2 pt-4">
@@ -169,8 +183,11 @@ export default function Requisitions() {
                       <Td className="text-gray-500">{r.requested_by_display ?? '—'}</Td>
                       <Td>
                         <div className="flex items-center gap-2 justify-end">
+                          <WorkflowActions baseUrl="/recruitment/requisitions/" id={r.id} queryKey="requisitions" actions={actionsFor(r)} />
+                          {canEdit && r.status === 'DRAFT' && <>
                           <button onClick={() => openEdit(r)} className="p-1.5 text-gray-400 hover:text-orange-600 hover:bg-orange-50 rounded-lg transition-colors" title="Edit"><Pencil size={15} /></button>
                           <button onClick={() => handleDelete(r)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={15} /></button>
+                          </>}
                         </div>
                       </Td>
                     </Tr>
@@ -198,9 +215,6 @@ export default function Requisitions() {
           <Textarea label="Justification" required value={form.justification} onChange={set('justification')} placeholder="Provide business justification for this hire…" rows={3} />
           <div className="grid grid-cols-2 gap-4">
             <DatePicker label="Target Start Date" value={form.target_start_date} onChange={v => setForm(prev => ({ ...prev, target_start_date: v }))} />
-            <Select label="Status" value={form.status} onChange={set('status')}>
-              {REQ_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-            </Select>
           </div>
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="secondary" onClick={closeModal}>Cancel</Button>

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import (
     PayrollCalendar, PayrollElement, EmployeePayrollProfile,
     PayrollRun, PayslipLine, Payslip, PayrollAdjustment, PayrollGLPosting,
@@ -15,7 +16,7 @@ class PayrollCalendarSerializer(serializers.ModelSerializer):
             'id', 'code', 'name', 'pay_group', 'frequency', 'is_active',
             'created_by', 'created_by_display', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by_display']
+        read_only_fields = ['created_by', 'id', 'created_at', 'updated_at', 'created_by_display']
 
     def get_created_by_display(self, obj):
         if not obj.created_by:
@@ -46,10 +47,12 @@ class EmployeePayrollProfileSerializer(serializers.ModelSerializer):
             'bank_name', 'bank_account_number', 'bank_code',
             'is_active', 'workflow_request', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'employee_name', 'employee_number', 'calendar_display', 'created_at', 'updated_at']
+        read_only_fields = ['workflow_request', 'id', 'employee_name', 'employee_number', 'calendar_display', 'created_at', 'updated_at']
 
 
-class PayrollRunSerializer(serializers.ModelSerializer):
+class PayrollRunSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    manual_transitions = {('DRAFT', 'PROCESSING'), ('PROCESSING', 'DRAFT')}
+
     calendar_display = serializers.CharField(source='calendar.name', read_only=True)
     created_by_display = serializers.SerializerMethodField()
     approved_by_display = serializers.SerializerMethodField()
@@ -63,7 +66,7 @@ class PayrollRunSerializer(serializers.ModelSerializer):
             'approved_at', 'locked_at', 'workflow_request',
             'created_by', 'created_by_display', 'created_at', 'updated_at',
         ]
-        read_only_fields = [
+        read_only_fields = ['processed_by', 'approved_by', 'workflow_request', 'created_by',
             'id', 'total_gross', 'total_deductions', 'total_net', 'employee_count',
             'approved_at', 'locked_at', 'calendar_display', 'created_by_display',
             'approved_by_display', 'created_at', 'updated_at',
@@ -114,7 +117,7 @@ class PayslipSerializer(serializers.ModelSerializer):
         return f"{obj.payroll_run.period_start} to {obj.payroll_run.period_end}"
 
 
-class PayrollAdjustmentSerializer(serializers.ModelSerializer):
+class PayrollAdjustmentSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     element_display = serializers.CharField(source='element.name', read_only=True)
     approved_by_display = serializers.SerializerMethodField()
@@ -127,7 +130,7 @@ class PayrollAdjustmentSerializer(serializers.ModelSerializer):
             'approved_by', 'approved_by_display', 'workflow_request',
             'created_by', 'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'employee_name', 'element_display', 'approved_by_display', 'created_at', 'updated_at']
+        read_only_fields = ['approved_by', 'workflow_request', 'created_by', 'id', 'employee_name', 'element_display', 'approved_by_display', 'created_at', 'updated_at']
 
     def get_approved_by_display(self, obj):
         if not obj.approved_by:
@@ -135,7 +138,9 @@ class PayrollAdjustmentSerializer(serializers.ModelSerializer):
         return obj.approved_by.get_full_name() or obj.approved_by.username
 
 
-class PayrollGLPostingSerializer(serializers.ModelSerializer):
+class PayrollGLPostingSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_fields = ('is_posted',)
+
     cost_center_display = serializers.CharField(source='cost_center.name', read_only=True, default='')
 
     class Meta:

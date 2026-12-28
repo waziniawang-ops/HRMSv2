@@ -1,13 +1,16 @@
 import uuid as _uuid
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from apps.accounts.permissions import IsHRStaff, IsInternalUser
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, employee_belongs_to
 
 from .models import (
     SurveyTemplate, EngagementSurvey, SurveyResponse,
@@ -143,7 +146,9 @@ class RecognitionTypeViewSet(AuditMixin, ModelViewSet):
         return [IsHRStaff()]
 
 
-class RecognitionAwardViewSet(AuditMixin, ModelViewSet):
+class RecognitionAwardViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = 'nominated_by'
+    owner_user_paths = ('recipient__person__user',)
     queryset = RecognitionAward.objects.select_related(
         'nominated_by__person', 'recipient__person', 'recognition_type'
     ).order_by('-created_at')
@@ -155,6 +160,23 @@ class RecognitionAwardViewSet(AuditMixin, ModelViewSet):
         if self.action in ['list', 'retrieve', 'my_received', 'create']:
             return [IsInternalUser()]
         return [IsHRStaff()]
+
+    def own_rows_q(self):
+        return super().own_rows_q() | Q(is_public=True, status=RecognitionAward.STATUS_APPROVED)
+
+    def perform_create(self, serializer):
+        self.check_ownership(serializer)
+        if self.has_full_access():
+            serializer.save()
+            return
+        # A colleague's award waits for HR, and is worth what its type says.
+        data = serializer.validated_data
+        if employee_belongs_to(data['recipient'], self.request.user):
+            raise PermissionDenied('You cannot give an award to yourself.')
+        serializer.save(
+            status=RecognitionAward.STATUS_PENDING,
+            points_awarded=data['recognition_type'].points_value,
+        )
 
     @action(detail=False, methods=['get'], permission_classes=[IsInternalUser])
     def my_received(self, request):
@@ -170,6 +192,8 @@ class RecognitionAwardViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def approve(self, request, pk=None):
         award = self.get_object()
+        if award.reviewed_at:
+            return Response({'detail': 'This award has already been reviewed.'}, status=400)
         award.status = RecognitionAward.STATUS_APPROVED
         award.reviewed_by = request.user
         award.reviewed_at = timezone.now()
@@ -190,7 +214,9 @@ class RecognitionAwardViewSet(AuditMixin, ModelViewSet):
         return Response(RecognitionAwardSerializer(award).data)
 
 
-class RecognitionNominationViewSet(AuditMixin, ModelViewSet):
+class RecognitionNominationViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    employee_path = 'nominator'
+    editable_statuses = ('SUBMITTED', 'UNDER_REVIEW')
     queryset = RecognitionNomination.objects.select_related(
         'nominator__person', 'nominee__person', 'recognition_type'
     ).order_by('-created_at')

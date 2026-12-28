@@ -6,6 +6,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import OwnRecordsMixin
 
 from .models import (
     HSEIncidentType, HSEIncident, IncidentInvestigation,
@@ -30,7 +31,10 @@ class HSEIncidentTypeViewSet(AuditMixin, ModelViewSet):
         return [IsHRStaff()]
 
 
-class HSEIncidentViewSet(AuditMixin, ModelViewSet):
+class HSEIncidentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = None
+    owner_user_paths = ('reported_by',)
+    full_access_roles = ('HSE_OFFICER',)
     queryset = HSEIncident.objects.select_related(
         'incident_type', 'reported_by'
     ).order_by('-incident_date')

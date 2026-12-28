@@ -11,11 +11,13 @@ from rest_framework.decorators import action
 
 from apps.accounts.models import CustomUser
 from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker, IsInternalUser, IsSystemAdmin
+from apps.accounts.role_rules import check_can_grant
 from apps.accounts.serializers import UserCreateSerializer, UserSerializer
 from apps.audit.utils import log_action
 from apps.workflow.engine import WorkflowEngine
 from apps.workflow.models import WorkflowRequest
 from apps.workflow.serializers import WorkflowRequestSerializer
+from .leavers import LEAVER_STATUSES, deactivate_login
 from .models import OrgUnit, CostCenter, JobFamily, Job, Grade, Position, Person, Employee, EmployeeAssignment, SystemSetting, Location, EmploymentContract
 from .serializers import (
     OrgUnitSerializer, CostCenterSerializer, JobFamilySerializer, JobSerializer,
@@ -210,13 +212,6 @@ class PersonViewSet(AuditMixin, ModelViewSet):
 
 
 # Employment statuses after which the employee may no longer sign in.
-LEAVER_STATUSES = {Employee.STATUS_TERMINATED, Employee.STATUS_RESIGNED, Employee.STATUS_RETIRED}
-
-# Roles only certain callers may hand out when creating a login from an employee.
-ROLE_GRANTERS = {
-    CustomUser.ROLE_SYSTEM_ADMIN: {CustomUser.ROLE_SYSTEM_ADMIN},
-    CustomUser.ROLE_HR_ADMIN: {CustomUser.ROLE_HR_ADMIN, CustomUser.ROLE_SYSTEM_ADMIN},
-}
 
 
 def _default_username(email):
@@ -244,12 +239,8 @@ class EmployeeViewSet(AuditMixin, ModelViewSet):
         # A leaver's login stops working (and stops using a plan seat) as soon
         # as HR records that they've left. Reactivation stays a deliberate step
         # on the Users page.
-        user = employee.person.user if employee.person_id else None
-        if employee.employment_status in LEAVER_STATUSES and not was_leaver and user and user.is_active:
-            user.is_active = False
-            user.save(update_fields=['is_active'])
-            log_action(self.request, 'LOGIN_DEACTIVATED', 'CustomUser', str(user.id), module='core_hr',
-                       extra={'employee': str(employee.id), 'reason': employee.employment_status})
+        if employee.employment_status in LEAVER_STATUSES and not was_leaver:
+            deactivate_login(self.request, employee, employee.employment_status)
 
     @action(detail=True, methods=['post'])
     def create_login(self, request, pk=None):
@@ -268,13 +259,7 @@ class EmployeeViewSet(AuditMixin, ModelViewSet):
         role_codes = request.data.get('role_codes') or []
         if not isinstance(role_codes, list):
             return Response({'role_codes': ['Must be a list of role codes.']}, status=status.HTTP_400_BAD_REQUEST)
-        for code in {role, *role_codes}:
-            allowed = ROLE_GRANTERS.get(code)
-            if allowed and not request.user.has_role(*allowed):
-                return Response(
-                    {'detail': f'You are not allowed to grant the {code} role.'},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        check_can_grant(request.user, {role, *role_codes})
 
         password = request.data.get('password') or ''
         generated = not password

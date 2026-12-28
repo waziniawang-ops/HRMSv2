@@ -10,7 +10,7 @@ class TestAuthFlow:
             'username': 'newuser',
             'email': 'newuser@test.com',
             'password': 'SecurePass123!',
-            'password2': 'SecurePass123!',
+            'password_confirm': 'SecurePass123!',
             'first_name': 'New',
             'last_name': 'User',
         }

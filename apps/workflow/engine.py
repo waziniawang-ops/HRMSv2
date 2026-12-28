@@ -207,7 +207,7 @@ class WorkflowEngine:
             raise PermissionDenied("Maker cannot approve their own workflow request (SoD violation).")
 
     def _validate_role(self, user, required_role: str):
-        if user.role != required_role and user.role not in ['SYSTEM_ADMIN', 'HR_ADMIN']:
+        if not user.has_role(required_role, 'SYSTEM_ADMIN', 'HR_ADMIN'):
             raise PermissionDenied(
                 f"Your role '{user.role}' is not authorized for this step. Required: '{required_role}'."
             )

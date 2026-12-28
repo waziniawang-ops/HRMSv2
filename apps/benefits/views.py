@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
+from apps.accounts.guards import FrozenRecordMixin, forbid_own_record
 from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker
 
 from .models import BenefitPlan, EligibilityRule, BenefitEnrollment, BenefitDependent, BenefitClaimReference, BenefitCost
@@ -139,7 +140,8 @@ class BenefitDependentViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['enrollment', 'relationship', 'is_active']
 
 
-class BenefitClaimReferenceViewSet(AuditMixin, ModelViewSet):
+class BenefitClaimReferenceViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('SUBMITTED', 'PROCESSING')
     queryset = BenefitClaimReference.objects.select_related(
         'enrollment__employee__person', 'enrollment__plan', 'approved_by'
     ).order_by('-claim_date')
@@ -152,6 +154,7 @@ class BenefitClaimReferenceViewSet(AuditMixin, ModelViewSet):
         claim = self.get_object()
         if claim.status not in [BenefitClaimReference.STATUS_SUBMITTED, BenefitClaimReference.STATUS_PROCESSING]:
             return Response({'detail': 'Claim cannot be approved in current status.'}, status=400)
+        forbid_own_record(request.user, claim.enrollment.employee)
         approved_amount = request.data.get('approved_amount', claim.amount_claimed)
         claim.status = BenefitClaimReference.STATUS_APPROVED
         claim.amount_approved = approved_amount

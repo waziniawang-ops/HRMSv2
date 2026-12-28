@@ -7,6 +7,8 @@ from apps.audit.mixins import AuditMixin
 
 from apps.accounts.permissions import IsHRMaker, IsHRChecker, IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
+from apps.core_hr.leavers import deactivate_login
 from apps.workflow.engine import WorkflowEngine
 from apps.workflow.serializers import WorkflowRequestSerializer
 from .models import (
@@ -24,7 +26,8 @@ from .serializers import (
 )
 
 
-class WorkforcePlanViewSet(AuditMixin, ModelViewSet):
+class WorkforcePlanViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT',)
     queryset = WorkforcePlan.objects.select_related('org_unit', 'prepared_by').order_by('-plan_year')
     serializer_class = WorkforcePlanSerializer
     permission_classes = [IsHRStaff]
@@ -59,25 +62,21 @@ class AttendancePolicyViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['policy_type', 'is_active']
 
 
-class AttendanceLogViewSet(AuditMixin, ModelViewSet):
+class AttendanceLogViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    queryset = AttendanceLog.objects.select_related('employee__person').order_by('-date')
     serializer_class = AttendanceLogSerializer
-    permission_classes = [IsInternalUser]
     filterset_fields = ['employee', 'date', 'is_present', 'source']
 
-    def get_queryset(self):
-        user = self.request.user
-        qs = AttendanceLog.objects.select_related('employee__person').order_by('-date')
-        if not user.is_hr_staff:
-            from apps.core_hr.models import Employee
-            try:
-                emp = Employee.objects.get(person__user=user)
-                qs = qs.filter(employee=emp)
-            except Employee.DoesNotExist:
-                return qs.none()
-        return qs
+    def get_permissions(self):
+        if self.action in ['update', 'partial_update', 'destroy']:
+            return [IsHRStaff()]
+        return [IsInternalUser()]
 
     def perform_create(self, serializer):
-        log = serializer.save()
+        self.check_ownership(serializer)
+        # Self-entered punches must not pass as device readings.
+        extra = {} if self.has_full_access() else {'source': AttendanceLog.SOURCE_MANUAL}
+        log = serializer.save(**extra)
         log.compute_hours()
         log.save()
 
@@ -146,28 +145,23 @@ class LeaveBalanceViewSet(AuditMixin, ModelViewSet):
         return Response(LeaveBalanceSerializer(balances, many=True).data)
 
 
-class LeaveRequestViewSet(AuditMixin, ModelViewSet):
+class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT', 'PENDING')
+    # Managers are the first approval step, so they see their team's requests.
+    team_access = 'read'
+    queryset = LeaveRequest.objects.select_related(
+        'employee__person', 'leave_type', 'reviewed_by'
+    ).order_by('-created_at')
     serializer_class = LeaveRequestSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['status', 'employee', 'leave_type']
-
-    def get_queryset(self):
-        user = self.request.user
-        qs = LeaveRequest.objects.select_related('employee__person', 'leave_type', 'reviewed_by').order_by('-created_at')
-        if not user.is_hr_staff:
-            from apps.core_hr.models import Employee
-            try:
-                emp = Employee.objects.get(person__user=user)
-                qs = qs.filter(employee=emp)
-            except Employee.DoesNotExist:
-                return qs.none()
-        return qs
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def approve(self, request, pk=None):
         leave = self.get_object()
         if leave.status != LeaveRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
+        forbid_own_record(request.user, leave.employee)
         leave.status = LeaveRequest.STATUS_APPROVED
         leave.reviewed_by = request.user
         leave.reviewed_at = timezone.now()
@@ -218,6 +212,7 @@ class LeaveRequestViewSet(AuditMixin, ModelViewSet):
             return Response({'detail': 'No workflow request found.'}, status=400)
         engine = WorkflowEngine('LEAVE_REQUEST_APPROVAL')
         from apps.workflow.models import WorkflowRequest
+        forbid_own_record(request.user, obj.employee)
         wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
         if wf_req.status == WorkflowRequest.STATUS_APPROVED:
             obj.status = LeaveRequest.STATUS_APPROVED
@@ -240,28 +235,21 @@ class LeaveRequestViewSet(AuditMixin, ModelViewSet):
         return Response(WorkflowRequestSerializer(wf_req).data)
 
 
-class OvertimeRequestViewSet(AuditMixin, ModelViewSet):
+class OvertimeRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('PENDING',)
+    # Managers are the first approval step, so they see their team's requests.
+    team_access = 'read'
+    queryset = OvertimeRequest.objects.select_related('employee__person').order_by('-date')
     serializer_class = OvertimeRequestSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['status', 'employee', 'date']
-
-    def get_queryset(self):
-        user = self.request.user
-        qs = OvertimeRequest.objects.select_related('employee__person').order_by('-date')
-        if not user.is_hr_staff:
-            from apps.core_hr.models import Employee
-            try:
-                emp = Employee.objects.get(person__user=user)
-                qs = qs.filter(employee=emp)
-            except Employee.DoesNotExist:
-                return qs.none()
-        return qs
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRStaff])
     def approve(self, request, pk=None):
         ot = self.get_object()
         if ot.status != OvertimeRequest.STATUS_PENDING:
             return Response({'detail': 'Only pending requests can be approved.'}, status=400)
+        forbid_own_record(request.user, ot.employee)
         hours_approved = request.data.get('hours_approved', ot.hours_requested)
         ot.status = OvertimeRequest.STATUS_APPROVED
         ot.hours_approved = hours_approved
@@ -289,6 +277,7 @@ class OvertimeRequestViewSet(AuditMixin, ModelViewSet):
             return Response({'detail': 'No workflow request found.'}, status=400)
         engine = WorkflowEngine('OVERTIME_APPROVAL')
         from apps.workflow.models import WorkflowRequest
+        forbid_own_record(request.user, obj.employee)
         wf_req = engine.approve(request, obj.workflow_request, request.data.get('comment', ''))
         if wf_req.status == WorkflowRequest.STATUS_APPROVED:
             obj.status = OvertimeRequest.STATUS_APPROVED
@@ -317,7 +306,8 @@ class RosterViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['employee']
 
 
-class TransferViewSet(AuditMixin, ModelViewSet):
+class TransferViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('PENDING',)
     queryset = Transfer.objects.select_related(
         'employee__person', 'from_position', 'to_position'
     ).order_by('-created_at')
@@ -398,7 +388,8 @@ class TransferViewSet(AuditMixin, ModelViewSet):
         return Response(TransferSerializer(transfer).data)
 
 
-class SeparationViewSet(AuditMixin, ModelViewSet):
+class SeparationViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('INITIATED',)
     queryset = Separation.objects.select_related('employee__person').order_by('-notice_date')
     serializer_class = SeparationSerializer
     permission_classes = [IsHRStaff]
@@ -440,6 +431,7 @@ class SeparationViewSet(AuditMixin, ModelViewSet):
         sep.status = Separation.STATUS_COMPLETED
         sep.save()
         log_action(request, 'COMPLETE', 'Separation', str(sep.id), module='workforce')
+        deactivate_login(request, employee, employee.employment_status)
         return Response(SeparationSerializer(sep).data)
 
 
@@ -491,7 +483,8 @@ class LeavePolicyViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['leave_type', 'grade', 'employment_type', 'is_active']
 
 
-class LeaveDocumentViewSet(AuditMixin, ModelViewSet):
+class LeaveDocumentViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = 'leave_request__employee'
     queryset = LeaveDocument.objects.select_related('leave_request').order_by('-uploaded_at')
     serializer_class = LeaveDocumentSerializer
     permission_classes = [IsInternalUser]

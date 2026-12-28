@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
 from .models import (
     HSEIncidentType, HSEIncident, IncidentInvestigation,
     CorrectiveAction, WellbeingProgram, WellbeingEnrollment, MedicalFitnessRecord,
@@ -13,7 +14,9 @@ class HSEIncidentTypeSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
-class HSEIncidentSerializer(serializers.ModelSerializer):
+class HSEIncidentSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
+    controlled_exempt_roles = (*HR_ROLES, 'HSE_OFFICER')
+
     incident_type_name = serializers.CharField(source='incident_type.name', read_only=True)
     reported_by_display = serializers.SerializerMethodField()
     corrective_actions_count = serializers.SerializerMethodField()

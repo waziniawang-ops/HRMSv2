@@ -7,6 +7,8 @@ from rest_framework.viewsets import ModelViewSet
 from apps.accounts.permissions import IsHRStaff, IsHRChecker
 from apps.audit.mixins import AuditMixin
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin
+from apps.core_hr.leavers import deactivate_login
 
 from .models import (
     OffboardingCase, ClearanceTask, AssetClearance,
@@ -62,6 +64,9 @@ class OffboardingCaseViewSet(AuditMixin, ModelViewSet):
         case.completed_at = timezone.now()
         case.save(update_fields=['status', 'completed_at'])
         log_action(request, 'COMPLETE', 'OffboardingCase', str(case.id), module='offboarding')
+        # Paperwork can finish early; access ends on the last working day, not before.
+        if not case.last_working_date or case.last_working_date <= timezone.localdate():
+            deactivate_login(request, case.employee, 'OFFBOARDED')
         return Response(OffboardingCaseSerializer(case, context={'request': request}).data)
 
     @action(detail=True, methods=['post'])
@@ -150,19 +155,22 @@ class ExitInterviewViewSet(AuditMixin, ModelViewSet):
     filterset_fields = ['case', 'format', 'overall_sentiment']
 
 
-class FinalSettlementViewSet(AuditMixin, ModelViewSet):
+class FinalSettlementViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
+    editable_statuses = ('DRAFT',)
     queryset = FinalSettlement.objects.select_related('case__employee__person', 'approved_by').order_by('-created_at')
     serializer_class = FinalSettlementSerializer
     permission_classes = [IsHRStaff]
     filterset_fields = ['case', 'status', 'payment_method']
 
     def perform_create(self, serializer):
-        settlement = serializer.save()
+        super().perform_create(serializer)
+        settlement = serializer.instance
         settlement.compute_total()
         settlement.save(update_fields=['total_settlement'])
 
     def perform_update(self, serializer):
-        settlement = serializer.save()
+        super().perform_update(serializer)
+        settlement = serializer.instance
         settlement.compute_total()
         settlement.save(update_fields=['total_settlement'])
 

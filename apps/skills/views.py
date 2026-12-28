@@ -6,6 +6,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRStaff, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import OwnRecordsMixin, employee_belongs_to
 
 from .models import (
     SkillCategory, Skill, ProficiencyScale, JobSkillRequirement,
@@ -82,6 +83,8 @@ class EmployeeSkillViewSet(AuditMixin, ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsInternalUser])
     def endorse(self, request, pk=None):
         emp_skill = self.get_object()
+        if employee_belongs_to(emp_skill.employee, request.user):
+            return Response({'detail': 'You cannot endorse your own skill.'}, status=400)
         if emp_skill.endorsed_by == request.user:
             return Response({'detail': 'You have already endorsed this skill.'}, status=400)
         emp_skill.is_endorsed = True
@@ -103,7 +106,8 @@ class EmployeeSkillViewSet(AuditMixin, ModelViewSet):
         return Response(EmployeeSkillSerializer(qs, many=True, context={'request': request}).data)
 
 
-class SkillEvidenceViewSet(AuditMixin, ModelViewSet):
+class SkillEvidenceViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
+    employee_path = 'employee_skill__employee'
     queryset = SkillEvidence.objects.select_related('employee_skill', 'verified_by').order_by('-created_at')
     serializer_class = SkillEvidenceSerializer
     permission_classes = [IsInternalUser]
@@ -118,15 +122,17 @@ class SkillEvidenceViewSet(AuditMixin, ModelViewSet):
         return Response(SkillEvidenceSerializer(evidence, context={'request': request}).data)
 
 
-class SkillGapAnalysisViewSet(AuditMixin, ModelViewSet):
+class SkillGapAnalysisViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     queryset = SkillGapAnalysis.objects.select_related('employee__person', 'job').order_by('-created_at')
     serializer_class = SkillGapAnalysisSerializer
-    permission_classes = [IsInternalUser]
     filterset_fields = ['employee', 'job']
     http_method_names = ['get', 'post', 'head', 'options']
 
+    def get_permissions(self):
+        return [IsHRStaff()] if self.action == 'create' else [IsInternalUser()]
 
-class SkillGapViewSet(AuditMixin, ModelViewSet):
+
+class SkillGapViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
     queryset = SkillGap.objects.select_related(
         'employee__person', 'skill', 'required_level', 'current_level', 'recommended_course'
     ).order_by('employee__employee_number', 'skill__name')
@@ -135,7 +141,7 @@ class SkillGapViewSet(AuditMixin, ModelViewSet):
     search_fields = ['employee__employee_number', 'skill__name']
 
     def get_permissions(self):
-        if self.action in ['list', 'retrieve', 'my_gaps', 'run_gap_analysis']:
+        if self.action in ['list', 'retrieve', 'my_gaps']:
             return [IsInternalUser()]
         return [IsHRStaff()]
 

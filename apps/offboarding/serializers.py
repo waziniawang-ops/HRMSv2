@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.accounts.guards import ControlledFieldsMixin
 from .models import (
     OffboardingCase, ClearanceTask, AssetClearance,
     AccessRevocation, ExitInterview, FinalSettlement,
@@ -70,7 +71,7 @@ class ExitInterviewSerializer(serializers.ModelSerializer):
         return obj.conducted_by.get_full_name() or obj.conducted_by.username
 
 
-class FinalSettlementSerializer(serializers.ModelSerializer):
+class FinalSettlementSerializer(ControlledFieldsMixin, serializers.ModelSerializer):
     approved_by_display = serializers.SerializerMethodField()
 
     class Meta:

@@ -6,6 +6,7 @@ from rest_framework.viewsets import ModelViewSet
 from apps.audit.mixins import AuditMixin
 from apps.accounts.permissions import IsHRStaff, IsHRChecker, IsFinanceChecker, IsInternalUser
 from apps.audit.utils import log_action
+from apps.accounts.guards import FrozenRecordMixin, OwnRecordsMixin, forbid_own_record
 
 from .models import ClaimType, ExpensePolicy, ClaimRequest, ClaimLine, ClaimReceipt, TravelRequest
 from .serializers import (
@@ -34,7 +35,9 @@ class ExpensePolicyViewSet(AuditMixin, ModelViewSet):
     search_fields = ['name']
 
 
-class ClaimRequestViewSet(AuditMixin, ModelViewSet):
+class ClaimRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('FINANCE_CHECKER',)
+    editable_statuses = ('DRAFT',)
     queryset = ClaimRequest.objects.select_related(
         'employee__person', 'approved_by'
     ).order_by('-created_at')
@@ -43,9 +46,9 @@ class ClaimRequestViewSet(AuditMixin, ModelViewSet):
     search_fields = ['claim_number', 'claim_title', 'employee__employee_number']
 
     def get_permissions(self):
-        if self.action in ['create', 'my_claims', 'list', 'retrieve']:
-            return [IsInternalUser()]
-        if self.action in ['approve']:
+        if self.action in ['create', 'update', 'partial_update', 'destroy', 'submit', 'my_claims', 'list', 'retrieve']:
+            return [IsInternalUser()]  # limited to the person's own claims by OwnRecordsMixin
+        if self.action in ['approve', 'reject']:
             return [IsHRChecker()]
         return [IsHRStaff()]
 
@@ -65,6 +68,7 @@ class ClaimRequestViewSet(AuditMixin, ModelViewSet):
         claim = self.get_object()
         if claim.status not in [ClaimRequest.STATUS_SUBMITTED, ClaimRequest.STATUS_IN_REVIEW]:
             return Response({'detail': 'Claim must be submitted or in review to approve.'}, status=400)
+        forbid_own_record(request.user, claim.employee)
         claim.status = ClaimRequest.STATUS_APPROVED
         claim.approved_by = request.user
         claim.approved_at = timezone.now()
@@ -87,6 +91,7 @@ class ClaimRequestViewSet(AuditMixin, ModelViewSet):
         claim = self.get_object()
         if claim.status != ClaimRequest.STATUS_APPROVED:
             return Response({'detail': 'Only approved claims can be marked as paid.'}, status=400)
+        forbid_own_record(request.user, claim.employee)
         claim.status = ClaimRequest.STATUS_PAID
         claim.paid_at = timezone.now()
         claim.paid_by = request.user
@@ -107,21 +112,31 @@ class ClaimRequestViewSet(AuditMixin, ModelViewSet):
         return Response(ClaimRequestSerializer(qs, many=True, context={'request': request}).data)
 
 
-class ClaimLineViewSet(AuditMixin, ModelViewSet):
+class ClaimLineViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    employee_path = 'claim__employee'
+    full_access_roles = ('FINANCE_CHECKER',)
+    frozen_by = 'claim'
+    editable_statuses = ('DRAFT',)
     queryset = ClaimLine.objects.select_related('claim', 'claim_type').order_by('expense_date')
     serializer_class = ClaimLineSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['claim', 'claim_type', 'is_approved']
 
 
-class ClaimReceiptViewSet(AuditMixin, ModelViewSet):
+class ClaimReceiptViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    employee_path = 'claim__employee'
+    full_access_roles = ('FINANCE_CHECKER',)
+    frozen_by = 'claim'
+    editable_statuses = ('DRAFT',)
     queryset = ClaimReceipt.objects.select_related('claim').order_by('-uploaded_at')
     serializer_class = ClaimReceiptSerializer
     permission_classes = [IsInternalUser]
     filterset_fields = ['claim', 'line']
 
 
-class TravelRequestViewSet(AuditMixin, ModelViewSet):
+class TravelRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelViewSet):
+    full_access_roles = ('FINANCE_CHECKER',)
+    editable_statuses = ('DRAFT',)
     queryset = TravelRequest.objects.select_related(
         'employee__person', 'approved_by'
     ).order_by('-departure_date')
@@ -130,8 +145,8 @@ class TravelRequestViewSet(AuditMixin, ModelViewSet):
     search_fields = ['request_number', 'title', 'destination']
 
     def get_permissions(self):
-        if self.action in ['create', 'my_travel_requests', 'list', 'retrieve']:
-            return [IsInternalUser()]
+        if self.action in ['create', 'update', 'partial_update', 'destroy', 'submit', 'my_travel_requests', 'list', 'retrieve']:
+            return [IsInternalUser()]  # limited to the person's own requests by OwnRecordsMixin
         return [IsHRStaff()]
 
     @action(detail=True, methods=['post'], permission_classes=[IsInternalUser])
@@ -149,6 +164,7 @@ class TravelRequestViewSet(AuditMixin, ModelViewSet):
         travel = self.get_object()
         if travel.status != TravelRequest.STATUS_SUBMITTED:
             return Response({'detail': 'Travel request must be submitted to approve.'}, status=400)
+        forbid_own_record(request.user, travel.employee)
         travel.status = TravelRequest.STATUS_APPROVED
         travel.approved_by = request.user
         travel.approved_at = timezone.now()
