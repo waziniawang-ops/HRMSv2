@@ -17,12 +17,12 @@ import toast from 'react-hot-toast'
 type LeaveType = {
   id: string; code: string; name: string; days_per_year: string
   is_paid: boolean; requires_approval: boolean; carry_forward: boolean
-  max_carry_days: number; is_active: boolean
+  max_carry_days: number; counts_every_day: boolean; is_active: boolean
 }
 
 const emptyForm = {
   code: '', name: '', days_per_year: '', is_paid: 'true',
-  requires_approval: 'true', carry_forward: 'false', max_carry_days: '0', is_active: 'true',
+  requires_approval: 'true', carry_forward: 'false', max_carry_days: '0', counts_every_day: 'false', is_active: 'true',
 }
 
 export default function LeaveTypes() {
@@ -48,6 +48,7 @@ export default function LeaveTypes() {
       requires_approval: lt.requires_approval ? 'true' : 'false',
       carry_forward: lt.carry_forward ? 'true' : 'false',
       max_carry_days: String(lt.max_carry_days ?? 0),
+      counts_every_day: lt.counts_every_day ? 'true' : 'false',
       is_active: lt.is_active ? 'true' : 'false',
     })
     setModalOpen(true)
@@ -79,6 +80,7 @@ export default function LeaveTypes() {
       is_paid: form.is_paid === 'true',
       requires_approval: form.requires_approval === 'true',
       carry_forward: form.carry_forward === 'true',
+      counts_every_day: form.counts_every_day === 'true',
       is_active: form.is_active === 'true',
       days_per_year: Number(form.days_per_year),
       max_carry_days: Number(form.max_carry_days),
@@ -106,13 +108,14 @@ export default function LeaveTypes() {
           ) : (
             <>
               <Table>
-                <Thead><tr><Th>Code</Th><Th>Name</Th><Th>Days/Year</Th><Th>Paid</Th><Th>Carry Forward</Th><Th>Active</Th><Th></Th></tr></Thead>
+                <Thead><tr><Th>Code</Th><Th>Name</Th><Th>Days/Year</Th><Th>Counts</Th><Th>Paid</Th><Th>Carry Forward</Th><Th>Active</Th><Th></Th></tr></Thead>
                 <Tbody>
                   {data.results.map((lt: LeaveType) => (
                     <Tr key={lt.id}>
                       <Td><span className="font-mono text-xs font-semibold text-gray-700">{lt.code}</span></Td>
                       <Td className="font-medium text-gray-900">{lt.name}</Td>
                       <Td>{lt.days_per_year} days</Td>
+                      <Td>{lt.counts_every_day ? 'Every day' : 'Working days'}</Td>
                       <Td><Badge status={lt.is_paid ? 'ACTIVE' : 'DRAFT'} label={lt.is_paid ? 'Paid' : 'Unpaid'} /></Td>
                       <Td><Badge status={lt.carry_forward ? 'ACTIVE' : 'DRAFT'} label={lt.carry_forward ? 'Yes' : 'No'} /></Td>
                       <Td><Badge status={lt.is_active ? 'ACTIVE' : 'DRAFT'} label={lt.is_active ? 'Active' : 'Inactive'} /></Td>
@@ -138,7 +141,13 @@ export default function LeaveTypes() {
             <Input label="Code *" value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} placeholder="AL" required />
             <Input label="Name *" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Annual Leave" required />
           </div>
-          <Input label="Days Per Year *" type="number" value={form.days_per_year} onChange={e => setForm(f => ({ ...f, days_per_year: e.target.value }))} placeholder="14" required />
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Days Per Year *" type="number" value={form.days_per_year} onChange={e => setForm(f => ({ ...f, days_per_year: e.target.value }))} placeholder="14" required />
+            <Select label="Leave Counts" value={form.counts_every_day} onChange={e => setForm(f => ({ ...f, counts_every_day: e.target.value }))}>
+              <option value="false">Working days only</option>
+              <option value="true">Every day, weekends included</option>
+            </Select>
+          </div>
           <div className="grid grid-cols-3 gap-4">
             <Select label="Paid Leave" value={form.is_paid} onChange={e => setForm(f => ({ ...f, is_paid: e.target.value }))}>
               <option value="true">Paid</option>

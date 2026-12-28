@@ -17,6 +17,7 @@ router.register('locations', views.LocationViewSet, basename='location')
 router.register('contracts', views.EmploymentContractViewSet, basename='employment-contract')
 
 urlpatterns = [
+    path('work-week/', views.WorkWeekView.as_view(), name='work-week'),
     path('settings/currency/', views.CurrencySettingView.as_view(), name='currency-setting'),
     path('', include(router.urls)),
 ]

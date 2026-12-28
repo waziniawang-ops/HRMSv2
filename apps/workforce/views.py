@@ -1,4 +1,5 @@
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import action
@@ -14,10 +15,12 @@ from apps.accounts.guards import (
 )
 from apps.core_hr.leavers import deactivate_login
 from apps.core_hr.models import Employee
+from apps.core_hr.work_week import DAY_WEIGHT, work_week
 from apps.workflow.actions import approve_record, reject_record, submit_record
 from apps.workflow.engine import WorkflowEngine
 from .balances import LEFT_COMPANY, check_request, open_balances, people_per_policy, recalculate
 from .holidays import local_holidays
+from .leave_days import count_days
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -29,7 +32,7 @@ from .serializers import (
     LeaveTypeSerializer, LeaveBalanceSerializer, LeaveRequestSerializer,
     OvertimeRequestSerializer, RosterSerializer, TransferSerializer, SeparationSerializer,
     ShiftTemplateSerializer, AttendanceExceptionSerializer, HolidayCalendarSerializer,
-    HolidayCalendarEntrySerializer, LeavePolicySerializer, LeaveDocumentSerializer,
+    HolidayCalendarEntrySerializer, LeavePolicySerializer, LeaveDocumentSerializer, LeaveDatesSerializer,
 )
 
 
@@ -217,6 +220,16 @@ class LeaveRequestViewSet(OwnRecordsMixin, FrozenRecordMixin, AuditMixin, ModelV
         super().perform_update(serializer)
         if changed:
             check_request(serializer.instance)
+
+    @action(detail=False, methods=['get'])
+    def count_days(self, request):
+        """What the dates on the form come to, and the holidays left out."""
+        dates = LeaveDatesSerializer(data=request.query_params)
+        dates.is_valid(raise_exception=True)
+        days, holidays = count_days(**{
+            'leave_type': dates.validated_data['leave_type'],
+            'start': dates.validated_data['start_date'], 'end': dates.validated_data['end_date']})
+        return Response({'days': days, 'holidays': holidays})
 
     @action(detail=True, methods=['post'])
     @transaction.atomic
@@ -498,6 +511,21 @@ class HolidayCalendarEntryViewSet(AuditMixin, ModelViewSet):
         if not self.request.user.is_hr_staff:
             return local_holidays().select_related('calendar')
         return super().get_queryset()
+
+    @action(detail=False, methods=['get'])
+    def leave_on_day(self, request):
+        """Leave whose days this date affects. It is not recounted when a holiday changes,
+        because some of it was entered by hand, so HR is shown whose to check."""
+        day = parse_date(request.query_params.get('date', ''))
+        if day is None:
+            raise ValidationError({'date': ['Give a date.']})
+        if not DAY_WEIGHT[work_week()[day.weekday()]]:
+            return Response([])
+        leave = LeaveRequest.objects.filter(
+            start_date__lte=day, end_date__gte=day, leave_type__is_paid=True, leave_type__counts_every_day=False,
+            status__in=(LeaveRequest.STATUS_DRAFT, LeaveRequest.STATUS_PENDING, LeaveRequest.STATUS_APPROVED),
+        ).select_related('employee__person', 'leave_type', 'workflow_request').order_by('employee__person__legal_name')
+        return Response(LeaveRequestSerializer(leave, many=True).data)
 
 
 class LeavePolicyViewSet(AuditMixin, ModelViewSet):

@@ -59,12 +59,17 @@ export default function Holidays() {
   })
   const { data: week } = useQuery<string[]>({
     queryKey: ['work-week', 'days'],
-    queryFn: () => api.get('/payroll/work-week/').then(r => r.data.days),
+    queryFn: () => api.get('/core/work-week/').then(r => r.data.days),
     enabled: canEdit,
-    retry: false, // refused when the plan has no payroll; the usual week is used then
   })
   const replacement = !editing && form.holiday_type === 'PUBLIC'
     ? replacementDay(form.date, week ?? DEFAULT_WEEK, new Set(holidays?.map(h => h.date))) : null
+
+  const { data: onLeave } = useQuery<{ id: string; employee_name: string; leave_type_name: string; start_date: string; end_date: string; days_requested: string }[]>({
+    queryKey: ['leave-requests', 'on-day', form.date],
+    queryFn: () => api.get(`${URL}leave_on_day/`, { params: { date: form.date } }).then(r => r.data),
+    enabled: open && canEdit && !!form.date && form.date !== editing?.date && form.holiday_type !== 'RESTRICTED',
+  })
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['holidays'] })
   const save = useMutation({
@@ -144,6 +149,14 @@ export default function Holidays() {
               <input type="checkbox" className="mt-1" checked={addReplacement} onChange={e => setAddReplacement(e.target.checked)} />
               <span>This falls on the rest day, so the next working day is a paid holiday too. Also add {dayName(replacement)}, {fmt(replacement)}.</span>
             </label>
+          )}
+          {form.date !== editing?.date && !!onLeave?.length && (
+            <div className="rounded-lg bg-yellow-50 border border-yellow-200 px-3 py-2 text-sm text-yellow-900">
+              <p>These staff already have leave covering this day. Their days are not recounted, so please check them:</p>
+              <ul className="mt-1 list-disc pl-5 max-h-32 overflow-y-auto">
+                {onLeave.map(l => <li key={l.id}>{l.employee_name}: {l.leave_type_name}, {fmt(l.start_date)} to {fmt(l.end_date)}, {Number(l.days_requested)} days</li>)}
+              </ul>
+            </div>
           )}
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setOpen(false)}>Cancel</Button>

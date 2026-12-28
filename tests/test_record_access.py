@@ -71,8 +71,8 @@ class TestLeaveAndAttendance:
         return LeaveType.objects.create(code='AL', name='Annual', days_per_year=10)
 
     def body(self, who, leave_type):
-        return {'employee': str(who.employee.pk), 'leave_type': str(leave_type.pk), 'start_date': '2026-05-01',
-                'end_date': '2026-05-02', 'days_requested': '2', 'reason': 'x'}
+        return {'employee': str(who.employee.pk), 'leave_type': str(leave_type.pk), 'start_date': '2026-05-04',
+                'end_date': '2026-05-05', 'days_requested': '2', 'reason': 'x'}
 
     def test_leave(self, team, leave_type, workflow_rules):
         url = f'{V}workforce/leave-requests/'
@@ -82,9 +82,9 @@ class TestLeaveAndAttendance:
         assert r.status_code == 201, r.data
         one = f"{url}{r.data['id']}/"
         assert len(rows(team.boss.get(url))) == 1 and rows(team.other_boss.get(url)) == []
-        assert team.boss.patch(one, {'days_requested': '1'}, format='json').status_code == 403
+        assert team.boss.patch(one, {'days_requested': '1.5'}, format='json').status_code == 403
         assert team.ali.post(f'{one}submit_for_approval/').status_code == 200
-        assert team.ali.patch(one, {'days_requested': '1'}, format='json').status_code == 400
+        assert team.ali.patch(one, {'days_requested': '1.5'}, format='json').status_code == 400
         r = team.boss.post(f'{one}workflow_approve/')
         assert r.status_code == 200, r.data
         r = team.checker.post(f'{one}workflow_approve/')
@@ -284,7 +284,7 @@ class TestOtherModules:
         from apps.workflow.engine import WorkflowEngine
         from apps.workforce.models import OvertimeRequest
         overtime = OvertimeRequest.objects.create(
-            employee=team.ali.employee, date='2026-05-01', hours_requested=2, reason='x')
+            employee=team.ali.employee, date='2026-05-04', hours_requested=2, reason='x')
         wf = WorkflowEngine('OVERTIME_APPROVAL').create_request(team.ali.user, 'OvertimeRequest', overtime.pk)
         one = f'{V}workflow/requests/{wf.pk}/'
         assert team.bob.get(one).status_code == 404

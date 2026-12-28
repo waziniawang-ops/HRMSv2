@@ -1,8 +1,10 @@
+import json
 import re
 import secrets
 
 from django.db import transaction
 from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
@@ -10,10 +12,11 @@ from apps.audit.mixins import AuditMixin
 from rest_framework.decorators import action
 
 from apps.accounts.models import CustomUser
-from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker, IsInternalUser, IsSystemAdmin
+from apps.accounts.permissions import IsHRStaff, IsHRMaker, IsHRChecker, IsInternalUser, IsPayrollStaff, IsSystemAdmin
 from apps.accounts.role_rules import check_can_grant
 from apps.accounts.serializers import UserCreateSerializer, UserSerializer
 from apps.audit.utils import log_action
+from . import work_week
 from .leavers import LEAVER_STATUSES, deactivate_login
 from apps.workflow.actions import approve_record, reject_record, submit_record
 from .models import OrgUnit, CostCenter, JobFamily, Job, Grade, Position, Person, Employee, EmployeeAssignment, SystemSetting, Location, EmploymentContract
@@ -377,3 +380,28 @@ class EmploymentContractViewSet(AuditMixin, ModelViewSet):
         log_action(request, 'UPDATE', 'EmploymentContract', str(obj.id), module='core_hr',
                    after_json={'is_signed': True})
         return Response(EmploymentContractSerializer(obj, context={'request': request}).data)
+
+
+class WorkWeekView(APIView):
+    """The company's normal week, Monday first. Part-month pay, unpaid leave,
+    rest-day overtime and the days counted in leave all depend on it."""
+
+    def get_permissions(self):
+        return [IsPayrollStaff()] if self.request.method == 'GET' else [IsSystemAdmin()]
+
+    def get(self, request):
+        return Response({'days': work_week.work_week()})
+
+    def put(self, request):
+        days = request.data.get('days')
+        if not isinstance(days, list) or len(days) != 7 or any(d not in work_week.DAY_WEIGHT for d in days):
+            raise ValidationError({'days': ['Give seven days, each FULL, HALF, OFF or REST.']})
+        if not any(work_week.DAY_WEIGHT[d] for d in days) or days.count(work_week.REST) != 1:
+            raise ValidationError({'days': ['Choose one rest day and at least one working day.']})
+        before = work_week.work_week()
+        SystemSetting.objects.update_or_create(key=work_week.KEY, defaults={
+            'value': json.dumps(days), 'updated_by': request.user,
+            'description': 'Normal working week used by payroll and leave, Monday first'})
+        log_action(request, 'UPDATE', 'SystemSetting', work_week.KEY, module='core_hr',
+                   before_json={'days': before}, after_json={'days': days})
+        return Response({'days': days})

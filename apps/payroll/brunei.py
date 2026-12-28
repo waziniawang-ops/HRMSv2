@@ -10,6 +10,8 @@ on rest days and public holidays) and s.65 (overtime).
 import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
+from apps.core_hr.work_week import REST
+
 RATES_START = datetime.date(2023, 7, 1)
 CONTRIBUTION_END_AGE = 60
 
@@ -25,9 +27,6 @@ EMPLOYER_TIERS = (
 
 OVERTIME_RATE = Decimal('1.5')
 WEEKS_A_YEAR, HOURS_A_WEEK, HOURS_A_DAY = 52, 44, 8
-
-FULL, HALF, OFF, REST = 'FULL', 'HALF', 'OFF', 'REST'
-DAY_WEIGHT = {FULL: Decimal('1'), HALF: Decimal('0.5'), OFF: Decimal('0'), REST: Decimal('0')}
 
 
 def cents(amount):

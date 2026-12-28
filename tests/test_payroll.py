@@ -296,9 +296,9 @@ def test_late_overtime_is_pointed_out(run, staff, officer, calendar):
 def test_work_week_setting(run, staff, officer, person):
     ali, admin = staff('ali', hire_date='2026-06-26', since='2026-06-26'), person('adm', 'SYSTEM_ADMIN')
     week = ['FULL', 'FULL', 'FULL', 'FULL', 'REST', 'HALF', 'FULL']   # Friday rest day, Saturday half day
-    assert officer.put(f'{V}work-week/', {'days': week}, format='json').status_code == 403
-    assert admin.put(f'{V}work-week/', {'days': ['OFF'] * 7}, format='json').status_code == 400
-    assert admin.put(f'{V}work-week/', {'days': week}, format='json').status_code == 200
+    assert officer.put('/api/v1/core/work-week/', {'days': week}, format='json').status_code == 403
+    assert admin.put('/api/v1/core/work-week/', {'days': ['OFF'] * 7}, format='json').status_code == 400
+    assert admin.put('/api/v1/core/work-week/', {'days': week}, format='json').status_code == 200
     calculate(officer, run)
     # 26 to 30 June: rest, half, full, full, full = 3.5 of the month's 24 days
     assert slip(run, ali)[0] == '320.83'

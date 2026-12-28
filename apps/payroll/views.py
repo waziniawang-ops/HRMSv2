@@ -1,5 +1,3 @@
-import json
-
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -17,7 +15,7 @@ from apps.accounts.permissions import (
 )
 from apps.core_hr.models import Employee, SystemSetting
 
-from . import brunei, calculation
+from . import calculation
 from .models import (
     PayrollCalendar, PayrollElement, EmployeePayrollProfile,
     PayrollRun, PayslipLine, Payslip, PayrollAdjustment, PayrollGLPosting,
@@ -83,31 +81,6 @@ class PayrollGLSettingsView(APIView):
             'net_pay_account': net_pay.value,
             'contributions_payable_account': contributions.value,
         })
-
-
-class WorkWeekView(APIView):
-    """The company's normal week, Monday first. Part-month pay, unpaid leave and
-    rest-day overtime all depend on it."""
-
-    def get_permissions(self):
-        return [IsPayrollStaff()] if self.request.method == 'GET' else [IsSystemAdmin()]
-
-    def get(self, request):
-        return Response({'days': calculation.work_week()})
-
-    def put(self, request):
-        days = request.data.get('days')
-        if not isinstance(days, list) or len(days) != 7 or any(d not in brunei.DAY_WEIGHT for d in days):
-            raise ValidationError({'days': ['Give seven days, each FULL, HALF, OFF or REST.']})
-        if not any(brunei.DAY_WEIGHT[d] for d in days) or days.count(brunei.REST) != 1:
-            raise ValidationError({'days': ['Choose one rest day and at least one working day.']})
-        before = calculation.work_week()
-        SystemSetting.objects.update_or_create(key=calculation.WORK_WEEK_KEY, defaults={
-            'value': json.dumps(days), 'updated_by': request.user,
-            'description': 'Normal working week used by payroll, Monday first'})
-        log_action(request, 'UPDATE', 'SystemSetting', calculation.WORK_WEEK_KEY, module='payroll',
-                   before_json={'days': before}, after_json={'days': days})
-        return Response({'days': days})
 
 
 class AccountingIntegrationSettingsView(APIView):

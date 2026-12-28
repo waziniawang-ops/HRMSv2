@@ -281,7 +281,7 @@ from apps.workforce.models import (
 
 annual,_ = gc(LeaveType, {'code':'AL'}, name='Annual Leave',   days_per_year=Decimal('20'), is_paid=True)
 mc_lt,_  = gc(LeaveType, {'code':'MC'}, name='Medical Leave',  days_per_year=Decimal('14'), is_paid=True)
-mat_lt,_ = gc(LeaveType, {'code':'ML'}, name='Maternity Leave',days_per_year=Decimal('98'), is_paid=True)
+mat_lt,_ = gc(LeaveType, {'code':'ML'}, name='Maternity Leave',days_per_year=Decimal('98'), is_paid=True, counts_every_day=True)
 
 yr = date.today().year
 for emp in [emp_ali, emp_pm, emp_hr, new_emp]:

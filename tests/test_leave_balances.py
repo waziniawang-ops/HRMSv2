@@ -85,7 +85,7 @@ def test_one_click_approval_deducts_too(team, annual):
 
 def test_more_than_the_balance_is_refused_and_not_saved(team, annual):
     ali = team['ali']
-    send(ali, annual, '2026-07-01', '2026-07-08', '8')
+    send(ali, annual, '2026-07-01', '2026-07-10', '8')
     refused = ask(ali, annual, '2026-08-03', '2026-08-05', '3')
     assert refused.status_code == 400
     assert 'Not enough Annual: 2 days left for 2026' in str(refused.data)
@@ -95,7 +95,8 @@ def test_more_than_the_balance_is_refused_and_not_saved(team, annual):
 
 def test_a_draft_that_no_longer_fits_cannot_be_sent(team, annual):
     ali = team['ali']
-    drafts = [ask(ali, annual, f'2026-0{m}-01', f'2026-0{m}-06', '6').data['id'] for m in (7, 8)]
+    drafts = [ask(ali, annual, start, end, '6').data['id']
+              for start, end in (('2026-07-01', '2026-07-08'), ('2026-08-03', '2026-08-10'))]
     assert ali.post(f'{LEAVE}{drafts[0]}/submit_for_approval/').status_code == 200
     assert ali.post(f'{LEAVE}{drafts[1]}/submit_for_approval/').status_code == 400
     assert LeaveRequest.objects.get(pk=drafts[1]).status == 'DRAFT'
@@ -103,9 +104,9 @@ def test_a_draft_that_no_longer_fits_cannot_be_sent(team, annual):
 
 
 def test_editing_checks_the_new_days(team, annual):
-    draft = ask(team['ali'], annual, '2026-07-01', '2026-07-20', '2').data['id']
-    assert team['ali'].patch(f'{LEAVE}{draft}/', {'days_requested': '11'}).status_code == 400
-    assert team['ali'].patch(f'{LEAVE}{draft}/', {'days_requested': '10'}).status_code == 200
+    draft = ask(team['ali'], annual, '2026-07-01', '2026-07-02', '2').data['id']
+    assert team['ali'].patch(f'{LEAVE}{draft}/', {'end_date': '2026-07-15'}).status_code == 400
+    assert team['ali'].patch(f'{LEAVE}{draft}/', {'end_date': '2026-07-14'}).status_code == 200
 
 
 def test_overlapping_leave_is_refused_but_two_half_days_are_fine(team, annual):
@@ -119,7 +120,7 @@ def test_overlapping_leave_is_refused_but_two_half_days_are_fine(team, annual):
 
 def test_leave_type_without_days_or_policy_has_no_limit(team):
     unpaid = LeaveType.objects.create(code='UL', name='Unpaid', is_paid=False)
-    send(team['ali'], unpaid, '2026-07-01', '2026-09-30', '60')
+    send(team['ali'], unpaid, '2026-07-01', '2026-09-30', '66')
     assert not LeaveBalance.objects.exists()
 
 
