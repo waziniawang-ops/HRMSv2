@@ -27,3 +27,9 @@ def calendar_for(year):
     if not calendar.is_active:
         raise ValidationError({'detail': f'The {year} holiday calendar is switched off. Turn it on in Django admin first.'})
     return calendar
+
+
+def days_off(start, end):
+    """{date: name} of the holidays staff have off. Optional holidays are normal days."""
+    return dict(local_holidays().filter(date__range=(start, end)).exclude(
+        holiday_type=HolidayCalendarEntry.TYPE_RESTRICTED).values_list('date', 'name'))

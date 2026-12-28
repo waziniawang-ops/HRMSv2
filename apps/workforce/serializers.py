@@ -1,6 +1,9 @@
 from rest_framework import serializers
 from apps.accounts.guards import HR_ROLES, ControlledFieldsMixin
+from apps.accounts.guards import employee_belongs_to
+
 from .holidays import calendar_for
+from .leave_days import HALF_DAY, LONGEST, count_days
 from .models import (
     WorkforcePlan, AttendancePolicy, AttendanceLog, LeaveType, LeaveBalance,
     LeaveRequest, OvertimeRequest, Roster, Transfer, Separation,
@@ -54,7 +57,7 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
         model = LeaveType
         fields = [
             'id', 'code', 'name', 'days_per_year', 'is_paid', 'requires_approval',
-            'carry_forward', 'max_carry_days', 'is_active', 'created_at',
+            'carry_forward', 'max_carry_days', 'counts_every_day', 'is_active', 'created_at',
         ]
         read_only_fields = ['id', 'created_at']
 
@@ -78,6 +81,23 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
         }
 
 
+def check_dates(start, end):
+    if end < start:
+        raise serializers.ValidationError({'end_date': ['The end date is before the start date.']})
+    if (end - start).days >= LONGEST:
+        raise serializers.ValidationError({'end_date': ['That is more than three years of leave. Check the dates.']})
+
+
+class LeaveDatesSerializer(serializers.Serializer):
+    leave_type = serializers.PrimaryKeyRelatedField(queryset=LeaveType.objects.all())
+    start_date = serializers.DateField()
+    end_date = serializers.DateField()
+
+    def validate(self, data):
+        check_dates(data['start_date'], data['end_date'])
+        return data
+
+
 class LeaveRequestSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.person.legal_name', read_only=True)
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
@@ -92,18 +112,36 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             'reviewed_by', 'reviewed_at', 'review_notes', 'created_at', 'updated_at',
         ]
         read_only_fields = ['review_notes', 'id', 'status', 'reviewed_by', 'reviewed_at', 'created_at', 'updated_at']
+        # Left out, the days are counted from the dates.
+        extra_kwargs = {'days_requested': {'required': False}}
 
     def validate(self, data):
         def value(name):
             return data.get(name, getattr(self.instance, name, None))
 
-        start, end, days = value('start_date'), value('end_date'), value('days_requested')
-        if end < start:
-            raise serializers.ValidationError({'end_date': ['The end date is before the start date.']})
-        if days <= 0:
-            raise serializers.ValidationError({'days_requested': ['Must be more than zero.']})
-        if days > (end - start).days + 1:
-            raise serializers.ValidationError({'days_requested': ['More days than the dates cover.']})
+        fields = ('employee', 'leave_type', 'start_date', 'end_date', 'days_requested')
+        if self.instance and all(value(name) == getattr(self.instance, name) for name in fields):
+            return data  # only the reason changed; the days stay as agreed
+
+        start, end = value('start_date'), value('end_date')
+        check_dates(start, end)
+        counted, _ = count_days(value('leave_type'), start, end)
+        days = data.setdefault('days_requested', counted)
+
+        # HR may set other days for someone else, such as shift staff who work weekends.
+        user, employee = self.context['request'].user, value('employee')
+        if user.is_hr_staff and employee and not employee_belongs_to(employee, user) and days != counted:
+            if days <= 0:
+                raise serializers.ValidationError({'days_requested': ['Must be more than zero.']})
+            if days > (end - start).days + 1:
+                raise serializers.ValidationError({'days_requested': ['More days than the dates cover.']})
+            return data
+        if not counted:
+            raise serializers.ValidationError({'detail': (
+                'There are no working days in these dates. If you work shifts, ask HR to enter this leave for you.')})
+        if days <= 0 or days not in (counted, counted - HALF_DAY):
+            raise serializers.ValidationError({'days_requested': [
+                f'These dates come to {counted.normalize():f} days, or half a day less with a half day.']})
         return data
 
 

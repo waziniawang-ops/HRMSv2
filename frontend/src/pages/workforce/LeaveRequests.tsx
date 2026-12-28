@@ -31,7 +31,11 @@ interface Balance { id: string; leave_type_name: string; available_days: string;
 const HR = ['HR_MAKER', 'HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN']
 const IN_REVIEW = ['SUBMITTED', 'IN_REVIEW', 'RESUBMITTED']
 const OPEN = ['DRAFT', 'PENDING']
-const emptyForm = { employee: '', leave_type: '', start_date: '', end_date: '', days_requested: '', reason: '' }
+const emptyForm = { employee: '', leave_type: '', start_date: '', end_date: '', reason: '' }
+
+interface Count { days: string; holidays: { date: string; name: string }[] }
+const plural = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`
+const countUrl = '/workforce/leave-requests/count_days/'
 
 const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
 
@@ -46,6 +50,26 @@ export default function LeaveRequests() {
   const [editing, setEditing] = useState<LeaveRequest | null>(null)
   const [leaveTypes, setLeaveTypes] = useState<{ id: string; name: string }[]>([])
   const [form, setForm] = useState(emptyForm)
+  const [halfDay, setHalfDay] = useState(false)
+  // Days HR typed instead of the counted ones; null means use the count.
+  const [byHand, setByHand] = useState<string | null>(null)
+
+  const dates = { leave_type: form.leave_type, start_date: form.start_date, end_date: form.end_date }
+  const datesReady = Boolean(form.leave_type && form.start_date && form.end_date)
+  const { data: count, error: countError, isFetching: counting } = useQuery<Count>({
+    queryKey: ['leave-days', dates],
+    queryFn: () => api.get(countUrl, { params: dates }).then(r => r.data),
+    enabled: modalOpen && datesReady,
+    retry: false,
+    staleTime: 0,
+  })
+  const counted = count ? Number(count.days) : null
+  // HR can set the days for others, such as shift staff, but not for themselves.
+  const mayOverride = isHR && !!form.employee && form.employee !== user?.employee_id
+  // With the same dates, days HR once set by hand stay when the employee edits the request.
+  const keepDays = !!editing && !mayOverride && byHand !== null
+    && editing.start_date === form.start_date && editing.end_date === form.end_date
+  const days = (mayOverride || keepDays) && byHand !== null ? Number(byHand) : counted === null ? null : counted - (halfDay ? 0.5 : 0)
 
   const { data, isLoading } = useQuery({
     queryKey: ['leave-requests', page, search, statusFilter],
@@ -92,6 +116,8 @@ export default function LeaveRequests() {
 
   function openCreate() {
     setEditing(null)
+    setHalfDay(false)
+    setByHand(null)
     setForm({ ...emptyForm, employee: isHR ? '' : user?.employee_id ?? '' })
     loadDropdowns().then(() => setModalOpen(true))
   }
@@ -103,10 +129,21 @@ export default function LeaveRequests() {
       leave_type: r.leave_type,
       start_date: r.start_date ?? '',
       end_date: r.end_date ?? '',
-      days_requested: String(r.days_requested),
       reason: r.reason ?? '',
     })
-    loadDropdowns().then(() => setModalOpen(true))
+    setHalfDay(false)
+    setByHand(null)
+    // Show the saved days as what they are: the full count, a half day less, or set by hand.
+    const saved = Number(r.days_requested)
+    const sameDates = { leave_type: r.leave_type, start_date: r.start_date, end_date: r.end_date }
+    Promise.all([
+      loadDropdowns(),
+      api.get<Count>(countUrl, { params: sameDates }).then(res => {
+        const full = Number(res.data.days)
+        if (saved === full - 0.5) setHalfDay(true)
+        else if (saved !== full) setByHand(String(saved))
+      }).catch(() => setByHand(String(saved))),
+    ]).then(() => setModalOpen(true))
   }
 
   function closeModal() { setModalOpen(false); setEditing(null); setForm(emptyForm) }
@@ -128,7 +165,7 @@ export default function LeaveRequests() {
   })
 
   const update = useMutation({
-    mutationFn: ({ id, ...body }: typeof emptyForm & { id: string }) => api.patch(`/workforce/leave-requests/${id}/`, body),
+    mutationFn: ({ id, ...body }: { id: string; reason: string }) => api.patch(`/workforce/leave-requests/${id}/`, body),
     onSuccess: () => { toast.success('Request updated'); qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() },
     onError: err => toast.error(apiError(err, 'Failed to update request')),
   })
@@ -141,8 +178,8 @@ export default function LeaveRequests() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const payload = { ...form, days_requested: Number(form.days_requested) }
-    if (editing) update.mutate({ id: editing.id, ...payload } as unknown as typeof emptyForm & { id: string })
+    const payload = { ...form, days_requested: days }
+    if (editing) update.mutate(keepDays ? { id: editing.id, reason: form.reason } : { id: editing.id, ...payload })
     else create.mutate(payload)
   }
 
@@ -199,7 +236,7 @@ export default function LeaveRequests() {
                       <Td>{r.leave_type_name || '—'}</Td>
                       <Td>{fmt(r.start_date)}</Td>
                       <Td>{fmt(r.end_date)}</Td>
-                      <Td className="font-semibold">{r.days_requested}d</Td>
+                      <Td className="font-semibold">{Number(r.days_requested)}d</Td>
                       <Td><Badge status={r.status} />{IN_REVIEW.includes(r.approval_status ?? '') && <span className="ml-1 text-xs text-gray-400">with approver</span>}{r.status === 'PENDING' && r.approval_status === 'RETURNED' && <span className="ml-1 text-xs text-orange-600">returned — please correct</span>}</Td>
                       <Td className="text-gray-500 max-w-xs truncate">{r.reason || '—'}</Td>
                       <Td>
@@ -228,15 +265,44 @@ export default function LeaveRequests() {
             <option value="">Select leave type…</option>
             {leaveTypes.map(lt => <option key={lt.id} value={lt.id}>{lt.name}</option>)}
           </Select>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <DatePicker label="Start Date" required value={form.start_date} onChange={v => setForm(f => ({ ...f, start_date: v }))} />
             <DatePicker label="End Date" required value={form.end_date} onChange={v => setForm(f => ({ ...f, end_date: v }))} />
-            <Input label="Days *" type="number" step="0.5" value={form.days_requested} onChange={e => setForm(f => ({ ...f, days_requested: e.target.value }))} required />
           </div>
+          {datesReady && (
+            <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-sm space-y-2">
+              {countError ? <p className="text-red-600">{apiError(countError, 'Could not count the days')}</p> : counted === null ? (
+                <p className="text-gray-500">Counting the days…</p>
+              ) : (
+                <>
+                  <p className="font-semibold text-gray-900">{plural(days ?? 0)} of leave</p>
+                  {!!count?.holidays.length && (
+                    <p className="text-xs text-gray-500">Not counted: {count.holidays.map(h => `${h.name} (${fmt(h.date)})`).join(', ')}</p>
+                  )}
+                  {counted === 0 && !days && byHand === null && (
+                    <p className="text-red-600">There are no working days in these dates. {mayOverride ? 'For shift staff, set the days by hand.' : 'If you work shifts, ask HR to enter this leave for you.'}</p>
+                  )}
+                  {counted > 0.5 && !keepDays && (byHand === null || !mayOverride) && (
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={halfDay} onChange={e => setHalfDay(e.target.checked)} /> One of these is a half day
+                    </label>
+                  )}
+                  {mayOverride && (
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={byHand !== null} onChange={e => setByHand(e.target.checked ? String(days || '') : null)} /> Set the days by hand
+                    </label>
+                  )}
+                  {mayOverride && byHand !== null && (
+                    <Input aria-label="Days" type="number" min="0.5" step="0.5" required value={byHand} onChange={e => setByHand(e.target.value)} />
+                  )}
+                </>
+              )}
+            </div>
+          )}
           <Textarea label="Reason" value={form.reason} onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} />
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={closeModal}>Cancel</Button>
-            <Button type="submit" loading={isPending}>{editing ? 'Save Changes' : 'Submit Request'}</Button>
+            <Button type="submit" loading={isPending} disabled={!days || counting}>{editing ? 'Save Changes' : 'Submit Request'}</Button>
           </div>
         </form>
       </Modal>

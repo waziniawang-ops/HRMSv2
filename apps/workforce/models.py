@@ -122,6 +122,8 @@ class LeaveType(models.Model):
     is_paid = models.BooleanField(default=True)
     requires_approval = models.BooleanField(default=True)
     carry_forward = models.BooleanField(default=False)
+    # Off: weekends and public holidays inside the leave don't use up days.
+    counts_every_day = models.BooleanField(default=False)
     max_carry_days = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     is_active = models.BooleanField(default=True)
     workflow_request = models.ForeignKey(

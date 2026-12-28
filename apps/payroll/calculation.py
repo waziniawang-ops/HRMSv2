@@ -3,9 +3,7 @@
 calculate()        fills the run with lines from the people on its calendar
 build_payslips()   adds the lines up into payslips and run totals
 """
-import json
 from collections import defaultdict
-from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -15,8 +13,9 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.compensation.models import EmployeePackage, SalaryComponent
-from apps.core_hr.models import Employee, SystemSetting
-from apps.workforce.holidays import local_holidays
+from apps.core_hr.models import Employee
+from apps.core_hr.work_week import DAY_WEIGHT, days_between, work_week
+from apps.workforce.holidays import days_off
 from apps.workforce.models import HolidayCalendarEntry, LeaveRequest, OvertimeRequest
 
 from . import brunei
@@ -25,8 +24,6 @@ from .models import EmployeePayrollProfile, PayrollAdjustment, PayrollElement, P
 ZERO = Decimal('0')
 CURRENCY = 'BND'
 OPEN = (PayrollRun.STATUS_DRAFT, PayrollRun.STATUS_PROCESSING)
-WORK_WEEK_KEY = 'PAYROLL_WORK_WEEK'  # Monday first
-WORK_WEEK_DEFAULT = [brunei.FULL] * 5 + [brunei.OFF, brunei.REST]
 # Allowances the Employment Order leaves out of the "gross rate of pay", so unpaid
 # leave doesn't reduce them.
 KEPT_ON_UNPAID_LEAVE = (
@@ -44,11 +41,6 @@ STANDARD_ELEMENTS = {
     'SCP-ER': ('SCP (Employer)', EMPLOYER, 202),
 }
 PENSION_CODES = ('SPK-EE', 'TAP-EE', 'SCP-EE')
-
-
-def work_week():
-    saved = SystemSetting.objects.filter(key=WORK_WEEK_KEY).values_list('value', flat=True).first()
-    return json.loads(saved) if saved else list(WORK_WEEK_DEFAULT)
 
 
 def line_kind(line):
@@ -105,29 +97,23 @@ class Problem(Exception):
     """This person can't be paid until something is put right."""
 
 
-def _days(start, end):
-    return (start + timedelta(days=n) for n in range((end - start).days + 1))
-
-
 class Month:
     """The run's period, with the figures everyone on it shares."""
 
     def __init__(self, run):
         self.start, self.end = run.period_start, run.period_end
         self.week = work_week()
-        self.days_a_week = sum(brunei.DAY_WEIGHT[d] for d in self.week)
+        self.days_a_week = sum(DAY_WEIGHT[d] for d in self.week)
         self.total = self.working_days(self.start, self.end)
         self.components = list(SalaryComponent.objects.all())
         self.elements = Elements()
-        self.holidays = set(local_holidays().filter(
-            date__range=(self.start, self.end),
-        ).exclude(holiday_type=HolidayCalendarEntry.TYPE_RESTRICTED).values_list('date', flat=True))
+        self.holidays = days_off(self.start, self.end)
 
     def day_type(self, day):
         return self.week[day.weekday()]
 
     def working_days(self, start, end):
-        return sum((brunei.DAY_WEIGHT[self.day_type(d)] for d in _days(start, end)), ZERO)
+        return sum((DAY_WEIGHT[self.day_type(d)] for d in days_between(start, end)), ZERO)
 
     def salary(self, package):
         """[(component, monthly amount)] for a package."""
@@ -173,8 +159,8 @@ def employee_lines(month, profile, packages, leave, overtime, manual, warn):
 
     # Working days under each package, in case pay changed or they joined or left mid-month.
     days, uncovered = defaultdict(lambda: ZERO), ZERO
-    for day in _days(first, last):
-        weight = brunei.DAY_WEIGHT[month.day_type(day)]
+    for day in days_between(first, last):
+        weight = DAY_WEIGHT[month.day_type(day)]
         package = _package_on(packages, day)
         if package:
             days[package] += weight

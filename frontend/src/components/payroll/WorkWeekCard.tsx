@@ -16,11 +16,10 @@ export function WorkWeekCard({ canEdit }: { canEdit: boolean }) {
   const [changed, setChanged] = useState<string[] | null>(null)
   const { data } = useQuery<{ days: string[] }>({
     queryKey: ['work-week'],
-    queryFn: () => api.get('/payroll/work-week/').then(r => r.data),
-    retry: false, // refused when the plan has no payroll
+    queryFn: () => api.get('/core/work-week/').then(r => r.data),
   })
   const save = useMutation({
-    mutationFn: (days: string[]) => api.put('/payroll/work-week/', { days }),
+    mutationFn: (days: string[]) => api.put('/core/work-week/', { days }),
     onSuccess: () => { toast.success('Work week updated'); qc.invalidateQueries({ queryKey: ['work-week'] }); setChanged(null) },
     onError: err => toast.error(apiError(err, 'Failed to update the work week')),
   })
@@ -34,7 +33,7 @@ export function WorkWeekCard({ canEdit }: { canEdit: boolean }) {
       </CardHeader>
       <CardContent className="space-y-5 pb-6">
         <p className="text-xs text-gray-400">
-          Payroll uses this to work out part-month pay, unpaid leave and overtime on the rest day. Set it before the first payroll run.
+          Leave requests count days with this, and payroll uses it for part-month pay, unpaid leave and overtime on the rest day. Leave already requested keeps its days.
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {DAYS.map((name, i) => (
