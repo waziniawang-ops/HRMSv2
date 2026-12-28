@@ -26,12 +26,14 @@ type LeaveRequest = {
   start_date: string; end_date: string; days_requested: string; status: string; reason: string
   approval_status: string | null
 }
-interface Balance { id: string; leave_type_name: string; available_days: string; entitled_days: string }
+interface Balance { id: string; leave_type_name: string; available_days: string; entitled_days: string; carried_forward: string; pending_days: string }
 
 const HR = ['HR_MAKER', 'HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN']
 const IN_REVIEW = ['SUBMITTED', 'IN_REVIEW', 'RESUBMITTED']
 const OPEN = ['DRAFT', 'PENDING']
 const emptyForm = { employee: '', leave_type: '', start_date: '', end_date: '', days_requested: '', reason: '' }
+
+const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
 
 export default function LeaveRequests() {
   const qc = useQueryClient()
@@ -55,21 +57,30 @@ export default function LeaveRequests() {
   })
 
   const { data: balances } = useQuery<Balance[]>({
-    queryKey: ['my-balances'],
+    // Under 'leave-requests' so that anything changing a request refreshes it too.
+    queryKey: ['leave-requests', 'my-balances'],
     queryFn: () => api.get('/workforce/leave-balances/my_balances/').then(r => r.data),
     enabled: Boolean(user?.employee_id),
   })
 
   // A running approval is decided on the Workflow page, step by step.
   function actionsFor(r: LeaveRequest): WorkflowAction[] {
-    if (!OPEN.includes(r.status) || IN_REVIEW.includes(r.approval_status ?? '')) return []
     const mine = r.employee === user?.employee_id
+    const inReview = r.status === 'PENDING' && IN_REVIEW.includes(r.approval_status ?? '')
+    // Staff can withdraw leave until it starts; after that it takes HR.
+    const mayCancel = r.status === 'PENDING' ? mine || isHR : r.status === 'APPROVED' && (mine ? r.start_date > today() : isHR)
+    const cancel: WorkflowAction[] = mayCancel ? [{
+      label: 'Cancel leave', action: 'cancel', tone: 'bad',
+      confirm: `Cancel ${r.employee_name}'s ${r.leave_type_name} from ${fmt(r.start_date)}? The days go back to the balance.`,
+    }] : []
+    if (!OPEN.includes(r.status) || inReview) return cancel
     return [
       ...(mine || isHR ? [{ label: 'Send for approval', action: 'submit_for_approval' }] : []),
       ...(isHR && !mine && r.status === 'PENDING' ? [
         { label: 'Approve', action: 'approve', tone: 'good' as const },
         { label: 'Reject', action: 'reject', tone: 'bad' as const, reasonField: 'notes' },
       ] : []),
+      ...cancel,
     ]
   }
   const canEdit = (r: LeaveRequest) =>
@@ -108,7 +119,7 @@ export default function LeaveRequests() {
         throw new Error(`Saved, but not sent for approval: ${apiError(err, 'please try again from the list')}`)
       })
     },
-    onSuccess: () => { toast.success('Leave request sent for approval'); qc.invalidateQueries({ queryKey: ['my-balances'] }); qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() },
+    onSuccess: () => { toast.success('Leave request sent for approval'); qc.invalidateQueries({ queryKey: ['leave-requests'] }); closeModal() },
     onError: err => {
       const saved = err instanceof Error && err.message.startsWith('Saved,')
       toast.error(saved ? err.message : apiError(err, 'Failed to create request'))
@@ -154,7 +165,8 @@ export default function LeaveRequests() {
             {balances.map(b => (
               <div key={b.id} className="bg-white border border-gray-200 rounded-lg px-4 py-2">
                 <p className="text-xs text-gray-500">{b.leave_type_name}</p>
-                <p className="text-sm font-semibold text-gray-900">{Number(b.available_days)} of {Number(b.entitled_days)} days left</p>
+                <p className="text-sm font-semibold text-gray-900">{Number(b.available_days)} of {Number(b.entitled_days) + Number(b.carried_forward)} days left</p>
+                {Number(b.pending_days) > 0 && <p className="text-xs text-gray-400">{Number(b.pending_days)} waiting for approval</p>}
               </div>
             ))}
           </div>

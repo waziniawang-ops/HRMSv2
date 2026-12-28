@@ -215,6 +215,19 @@ class WorkflowEngine:
         _notify(wf_request, 'returned for amendment', request.user)
         return wf_request
 
+    @transaction.atomic
+    def cancel(self, request, wf_request: WorkflowRequest, comment: str = ''):
+        """Closes a request whose record has been withdrawn. The caller decides who may."""
+        self._lock(wf_request, needs_record=False)
+        if wf_request.is_terminal:
+            return
+        old_status = wf_request.status
+        wf_request.status = WorkflowRequest.STATUS_CANCELLED
+        wf_request.completed_at = timezone.now()
+        wf_request.save()
+        self._record_history(wf_request, old_status, wf_request.status, request.user, comment=comment)
+        _notify(wf_request, 'cancelled', request.user)
+
     def _get_current_step(self, wf_request: WorkflowRequest) -> WorkflowStep:
         if wf_request.status not in [
             WorkflowRequest.STATUS_SUBMITTED,
