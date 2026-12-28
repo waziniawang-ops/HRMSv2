@@ -4,7 +4,7 @@ import {
   UserCheck, Calendar, BarChart3, GitBranch, TrendingUp,
   BookOpen, Bell, Shield, ChevronDown, ChevronRight, ScanFace, Settings2,
   DollarSign, Gift, Inbox, HeadphonesIcon, Scale, FileText, LogOut,
-  Heart, AlertTriangle, Receipt, Zap, Award
+  AlertTriangle, Receipt, Zap, Award
 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'

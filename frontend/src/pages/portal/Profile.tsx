@@ -52,6 +52,8 @@ export default function PortalProfile() {
 
   useEffect(() => {
     if (applicant) {
+      // Fill the form once the saved profile arrives.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setBasic({ full_name: applicant.full_name, phone: applicant.phone, linkedin_url: applicant.linkedin_url })
       if (applicant.profile) {
         setSummary(applicant.profile.summary || '')

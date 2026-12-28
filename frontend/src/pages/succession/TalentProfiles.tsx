@@ -8,10 +8,11 @@ import { Table, Thead, Tbody, Th, Td, Tr } from '@/components/ui/Table'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
-import { Input, Select } from '@/components/ui/Input'
+import { Select } from '@/components/ui/Input'
 import { Pagination } from '@/components/ui/Pagination'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { apiError } from '@/lib/apiError'
 import { fmt } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
 import api from '@/lib/api'
@@ -109,7 +110,7 @@ export default function TalentProfiles() {
   const create = useMutation({
     mutationFn: (body: object) => api.post('/succession/talent-profiles/', body),
     onSuccess: () => { toast.success('Talent profile created'); invalidate(); closeModal() },
-    onError: (e: any) => toast.error(e?.response?.data?.employee?.[0] ?? 'Failed to create profile'),
+    onError: err => toast.error(apiError(err, 'Failed to create profile')),
   })
 
   const update = useMutation({
