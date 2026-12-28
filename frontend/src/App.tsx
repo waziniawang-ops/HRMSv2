@@ -87,6 +87,8 @@ import LearningReport from '@/pages/reports/LearningReport'
 
 // Payroll
 import PayrollCalendars from '@/pages/payroll/PayrollCalendars'
+import PayrollAdjustments from '@/pages/payroll/PayrollAdjustments'
+import PayrollProfiles from '@/pages/payroll/PayrollProfiles'
 import PayrollRuns from '@/pages/payroll/PayrollRuns'
 import Payslips from '@/pages/payroll/Payslips'
 import PayrollElements from '@/pages/payroll/PayrollElements'
@@ -244,6 +246,8 @@ export default function App() {
                   <Route path="/reports/learning" element={<LearningReport />} />
 
                   <Route path="/payroll/calendars" element={<PayrollCalendars />} />
+                  <Route path="/payroll/profiles" element={<PayrollProfiles />} />
+                  <Route path="/payroll/adjustments" element={<PayrollAdjustments />} />
                   <Route path="/payroll/runs" element={<PayrollRuns />} />
                   <Route path="/payroll/payslips" element={<Payslips />} />
                   <Route path="/payroll/elements" element={<PayrollElements />} />

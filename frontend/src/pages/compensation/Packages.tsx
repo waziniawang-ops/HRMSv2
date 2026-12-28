@@ -17,9 +17,10 @@ import { apiError } from '@/lib/apiError'
 import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
 import toast from 'react-hot-toast'
 
-type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; workflow_request: string | null }
+type Package = { id: string; employee: string; employee_name: string; employee_number: string; effective_date: string; valid_to: string | null; total_ctc: string; currency: string; status: string; workflow_request: string | null; components: { component_name: string; code?: string; amount: string }[] }
+interface Component { id: string; code: string; name: string; category: string }
 
-const emptyForm = { employee: '', effective_date: '', total_ctc: '', currency: 'BND' }
+const emptyForm = { employee: '', effective_date: '', currency: 'BND' }
 
 function actionsFor(r: Package): WorkflowAction[] {
   if (r.status !== 'DRAFT') return []
@@ -37,6 +38,10 @@ export default function Packages() {
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  // Monthly amount per salary component.
+  const [amounts, setAmounts] = useState<Record<string, string>>({})
+  // An approved package saved as one figure, being split up.
+  const [splitting, setSplitting] = useState<Package | null>(null)
   const [employees, setEmployees] = useState<{ id: string; employee_number: string; full_name: string }[]>([])
 
   const { data, isLoading } = useQuery({
@@ -48,8 +53,19 @@ export default function Packages() {
     },
   })
 
+  const { data: components } = useQuery<Component[]>({
+    queryKey: ['salary-components'],
+    queryFn: () => api.get('/compensation/salary-components/?is_active=true&page_size=100').then(r => r.data.results),
+  })
+  // Basic pay first; overtime and bonuses aren't part of a monthly package.
+  const usable = (components ?? []).filter(c => !['OVERTIME', 'BONUS'].includes(c.category))
+    .sort((a, b) => Number(b.category === 'BASIC') - Number(a.category === 'BASIC'))
+  const breakdown = usable.filter(c => Number(amounts[c.id]) > 0).map(c => ({ component_id: c.id, amount: amounts[c.id] }))
+  const total = Math.round(breakdown.reduce((sum, c) => sum + Number(c.amount) * 100, 0)) / 100
+
   function openCreate() {
     setForm(emptyForm)
+    setAmounts({})
     api.get('/core/employees/?page_size=200').then(r => setEmployees(r.data.results || []))
     setModalOpen(true)
   }
@@ -59,6 +75,24 @@ export default function Packages() {
     onSuccess: () => { toast.success('Package created'); qc.invalidateQueries({ queryKey: ['comp-packages'] }); setModalOpen(false) },
     onError: err => toast.error(apiError(err, 'Failed to create package')),
   })
+
+  const split = useMutation({
+    mutationFn: (id: string) => api.post(`/compensation/employee-packages/${id}/add_breakdown/`, { components: breakdown }),
+    onSuccess: () => { toast.success('Breakdown saved'); qc.invalidateQueries({ queryKey: ['comp-packages'] }); setSplitting(null) },
+    onError: err => toast.error(apiError(err, 'Failed to save the breakdown')),
+  })
+
+  const amountFields = (
+    <div>
+      <p className="text-sm font-medium text-gray-700 mb-2">Monthly amounts</p>
+      <div className="grid grid-cols-2 gap-3">
+        {usable.map(c => (
+          <Input key={c.id} label={c.category === 'BASIC' ? `${c.name} *` : c.name} type="number" min="0" step="0.01" required={c.category === 'BASIC'} value={amounts[c.id] ?? ''} onChange={e => setAmounts(a => ({ ...a, [c.id]: e.target.value }))} />
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-gray-500">SPK, TAP/SCP and overtime are worked out from basic salary only.</p>
+    </div>
+  )
 
   const filtered = search ? data?.results?.filter((r: Package) => r.employee_name?.toLowerCase().includes(search.toLowerCase())) : data?.results
 
@@ -84,18 +118,23 @@ export default function Packages() {
           ) : (
             <>
               <Table>
-                <Thead><tr><Th>Employee</Th><Th>Effective Date</Th><Th>Valid To</Th><Th>Total CTC</Th><Th>Currency</Th><Th>Status</Th><Th></Th></tr></Thead>
+                <Thead><tr><Th>Employee</Th><Th>Effective Date</Th><Th>Valid To</Th><Th>Monthly Total</Th><Th>Currency</Th><Th>Status</Th><Th></Th></tr></Thead>
                 <Tbody>
                   {filtered.map((r: Package) => (
                     <Tr key={r.id}>
                       <Td><div className="font-medium">{r.employee_name}</div><div className="text-xs text-gray-400">{r.employee_number}</div></Td>
                       <Td>{fmt(r.effective_date)}</Td>
                       <Td>{r.valid_to ? fmt(r.valid_to) : '—'}</Td>
-                      <Td className="font-semibold">{Number(r.total_ctc).toLocaleString()}</Td>
+                      <Td className="font-semibold">{Number(r.total_ctc).toLocaleString()}
+                        <span className="block text-xs font-normal text-gray-400">{r.components.length ? r.components.map(c => `${c.component_name ?? c.code} ${Number(c.amount).toLocaleString()}`).join(' · ') : 'No breakdown'}</span>
+                      </Td>
                       <Td>{r.currency}</Td>
                       <Td><Badge status={r.status} /></Td>
                       <Td>
                         <div className="flex gap-2 justify-end">
+                          {r.status === 'ACTIVE' && !r.components.length && (
+                            <button onClick={() => { setAmounts({}); setSplitting(r) }} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200 whitespace-nowrap">Add breakdown</button>
+                          )}
                           <WorkflowActions baseUrl="/compensation/employee-packages/" id={r.id} queryKey="comp-packages" actions={actionsFor(r)} />
                         </div>
                       </Td>
@@ -109,7 +148,7 @@ export default function Packages() {
         </Card>
       </div>
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Compensation Package">
-        <form onSubmit={e => { e.preventDefault(); create.mutate({ ...form, total_ctc: Number(form.total_ctc) }) }} className="space-y-4">
+        <form onSubmit={e => { e.preventDefault(); create.mutate({ ...form, components: breakdown, total_ctc: total }) }} className="space-y-4">
           <Select label="Employee *" value={form.employee} onChange={e => setForm(f => ({ ...f, employee: e.target.value }))} required>
             <option value="">Select employee…</option>
             {employees.map(e => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_number})</option>)}
@@ -120,10 +159,27 @@ export default function Packages() {
               {['BND','USD','SGD','MYR'].map(c => <option key={c} value={c}>{c}</option>)}
             </Select>
           </div>
-          <Input label="Total CTC *" type="number" step="0.01" value={form.total_ctc} onChange={e => setForm(f => ({ ...f, total_ctc: e.target.value }))} required />
+          {amountFields}
+          <p className="text-sm font-semibold text-gray-900">Monthly total: {total.toLocaleString('en-MY', { minimumFractionDigits: 2 })}</p>
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="secondary" type="button" onClick={() => setModalOpen(false)}>Cancel</Button>
             <Button type="submit" loading={create.isPending}>Create Package</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!splitting} onClose={() => setSplitting(null)} title={`Breakdown: ${splitting?.employee_name ?? ''}`}>
+        <form onSubmit={e => { e.preventDefault(); if (splitting) split.mutate(splitting.id) }} className="space-y-4">
+          <p className="text-sm text-gray-600">
+            Split the approved {Number(splitting?.total_ctc).toLocaleString()} into monthly amounts. If that figure is yearly, or no longer right, create a new package instead.
+          </p>
+          {amountFields}
+          <p className={`text-sm font-semibold ${total === Number(splitting?.total_ctc) ? 'text-green-700' : 'text-red-600'}`}>
+            {total.toLocaleString()} of {Number(splitting?.total_ctc).toLocaleString()}
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" type="button" onClick={() => setSplitting(null)}>Cancel</Button>
+            <Button type="submit" loading={split.isPending} disabled={total !== Number(splitting?.total_ctc)}>Save Breakdown</Button>
           </div>
         </form>
       </Modal>

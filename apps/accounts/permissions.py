@@ -138,6 +138,22 @@ class IsPayrollOfficer(BasePermission):
         )
 
 
+class IsPayrollStaff(BasePermission):
+    """HR staff and payroll officers: may see payroll and keep its records."""
+    def has_permission(self, request, view):
+        user = request.user
+        return user.is_authenticated and (user.is_hr_staff or user.has_role(CustomUser.ROLE_PAYROLL_OFFICER))
+
+
+class IsPayrollMaker(BasePermission):
+    """Prepares a payroll run. Approving it takes an HR checker."""
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.has_role(
+            CustomUser.ROLE_PAYROLL_OFFICER, CustomUser.ROLE_HR_MAKER,
+            CustomUser.ROLE_HR_ADMIN, CustomUser.ROLE_SYSTEM_ADMIN
+        )
+
+
 class IsHSEOfficer(BasePermission):
     def has_permission(self, request, view):
         return request.user.is_authenticated and request.user.has_role(

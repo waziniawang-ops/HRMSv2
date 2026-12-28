@@ -8,19 +8,20 @@ import { Pagination } from '@/components/ui/Pagination'
 import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Search, FileText } from 'lucide-react'
+import { PayslipBreakdown, type PayslipSummary } from '@/components/payroll/PayslipBreakdown'
 import { fmt } from '@/lib/utils'
 import api from '@/lib/api'
 
-type Payslip = {
-  id: string; employee: string; employee_name: string; employee_number: string
-  payroll_run: string; basic_pay: string; gross_pay: string
-  total_deductions: string; net_pay: string; payslip_date: string; is_locked: boolean
+type Payslip = PayslipSummary & {
+  employee: string; employee_number: string
+  payroll_run: string; basic_pay: string; payslip_date: string; is_locked: boolean
 }
 
 export default function Payslips() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [runFilter, setRunFilter] = useState('')
+  const [viewing, setViewing] = useState<PayslipSummary | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['payslips', page, runFilter],
@@ -50,7 +51,7 @@ export default function Payslips() {
           ) : (
             <>
               <Table>
-                <Thead><tr><Th>Employee No.</Th><Th>Name</Th><Th>Payslip Date</Th><Th>Basic Pay</Th><Th>Gross Pay</Th><Th>Deductions</Th><Th>Net Pay</Th><Th>Locked</Th></tr></Thead>
+                <Thead><tr><Th>Employee No.</Th><Th>Name</Th><Th>Payslip Date</Th><Th>Basic Pay</Th><Th>Gross Pay</Th><Th>Deductions</Th><Th>Net Pay</Th><Th>Company Contributions</Th><Th></Th></tr></Thead>
                 <Tbody>
                   {filtered.map((r: Payslip) => (
                     <Tr key={r.id}>
@@ -61,7 +62,8 @@ export default function Payslips() {
                       <Td>{Number(r.gross_pay).toLocaleString()}</Td>
                       <Td className="text-red-600">({Number(r.total_deductions).toLocaleString()})</Td>
                       <Td className="font-bold text-green-700">{Number(r.net_pay).toLocaleString()}</Td>
-                      <Td>{r.is_locked ? <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">Locked</span> : <span className="text-xs text-gray-400">Open</span>}</Td>
+                      <Td>{Number(r.employer_contributions).toLocaleString()}</Td>
+                      <Td><button onClick={() => setViewing(r)} className="text-xs px-2 py-1 bg-blue-100 text-blue-700 rounded hover:bg-blue-200">Details</button></Td>
                     </Tr>
                   ))}
                 </Tbody>
@@ -70,6 +72,7 @@ export default function Payslips() {
             </>
           )}
         </Card>
+        <PayslipBreakdown payslip={viewing} onClose={() => setViewing(null)} />
       </div>
     </AppLayout>
   )

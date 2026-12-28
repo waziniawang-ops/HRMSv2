@@ -12,6 +12,9 @@ import { PageSpinner } from '@/components/ui/Spinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Plus, Search, DollarSign } from 'lucide-react'
 import { fmt } from '@/lib/utils'
+import { WorkflowActions, type WorkflowAction } from '@/components/ui/WorkflowActions'
+import { useHasRole } from '@/context/AuthContext'
+import { apiError } from '@/lib/apiError'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 
@@ -21,6 +24,7 @@ type PayrollRun = {
   pay_date: string | null; total_gross: string | null
   total_deductions: string | null; total_net: string | null
   employee_count: number
+  calculation_notes: { problems?: string[]; warnings?: string[]; stale?: boolean }
 }
 
 const emptyForm = { calendar: '', period_start: '', period_end: '', pay_date: '' }
@@ -32,6 +36,9 @@ export default function PayrollRuns() {
   const [statusFilter, setStatusFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  const canPrepare = useHasRole('PAYROLL_OFFICER', 'HR_MAKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
+  const canApprove = useHasRole('HR_CHECKER', 'HR_ADMIN', 'SYSTEM_ADMIN')
+  const [notesFor, setNotesFor] = useState<string | null>(null)
   const [calendars, setCalendars] = useState<{ id: string; name: string }[]>([])
 
   const { data, isLoading } = useQuery({
@@ -52,15 +59,34 @@ export default function PayrollRuns() {
   const create = useMutation({
     mutationFn: (body: typeof emptyForm) => api.post('/payroll/payroll-runs/', { ...body, pay_date: body.pay_date || null }),
     onSuccess: () => { toast.success('Payroll run created'); qc.invalidateQueries({ queryKey: ['payroll-runs'] }); setModalOpen(false) },
-    onError: () => toast.error('Failed to create payroll run'),
+    onError: err => toast.error(apiError(err, 'Failed to create payroll run')),
   })
 
-  const doAction = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: string }) => api.post(`/payroll/payroll-runs/${id}/${action}/`, {}),
-    onSuccess: () => { toast.success('Action completed'); qc.invalidateQueries({ queryKey: ['payroll-runs'] }) },
-    onError: () => toast.error('Action failed'),
+  const calculate = useMutation({
+    mutationFn: (id: string) => api.post<PayrollRun>(`/payroll/payroll-runs/${id}/calculate/`).then(r => r.data),
+    onSuccess: run => {
+      const { problems = [], warnings = [] } = run.calculation_notes
+      if (problems.length) toast.error(problems.length === 1 ? '1 person could not be calculated' : `${problems.length} people could not be calculated`)
+      else toast.success(`Payslips calculated: ${run.employee_count}`)
+      qc.invalidateQueries({ queryKey: ['payroll-runs'] })
+      if (problems.length || warnings.length) setNotesFor(run.id)
+    },
+    onError: err => toast.error(apiError(err, 'Could not calculate this run')),
   })
 
+  function actionsFor(r: PayrollRun): WorkflowAction[] {
+    const period = `${fmt(r.period_start)} to ${fmt(r.period_end)}`
+    if (['DRAFT', 'PROCESSING'].includes(r.status)) return canPrepare && r.employee_count
+      ? [{ label: 'Lock', action: 'lock_run', confirm: `Lock ${period} for approval? Its figures can't be changed while locked.` }] : []
+    if (r.status === 'LOCKED') return [
+      { label: 'Unlock', action: 'unlock' },
+      ...(canApprove ? [{ label: 'Approve', action: 'approve', tone: 'good' as const, confirm: `Approve ${period}: ${r.employee_count} people, net ${Number(r.total_net).toLocaleString()}? Staff will see their payslips.` }] : []),
+    ]
+    if (r.status === 'APPROVED' && canApprove) return [{ label: 'Mark Paid', action: 'mark_paid', tone: 'good', confirm: `Mark ${period} as paid?` }]
+    return []
+  }
+
+  const notes = data?.results?.find((r: PayrollRun) => r.id === notesFor)?.calculation_notes as PayrollRun['calculation_notes'] | undefined
   const filtered = search
     ? data?.results?.filter((r: PayrollRun) => r.calendar_display?.toLowerCase().includes(search.toLowerCase()))
     : data?.results
@@ -88,7 +114,7 @@ export default function PayrollRuns() {
           ) : (
             <>
               <Table>
-                <Thead><tr><Th>Calendar</Th><Th>Period Start</Th><Th>Period End</Th><Th>Pay Date</Th><Th>Employees</Th><Th>Gross</Th><Th>Net</Th><Th>Status</Th><Th></Th></tr></Thead>
+                <Thead><tr><Th>Calendar</Th><Th>Period Start</Th><Th>Period End</Th><Th>Pay Date</Th><Th>Employees</Th><Th>Gross</Th><Th>Deductions</Th><Th>Net</Th><Th>Status</Th><Th></Th></tr></Thead>
                 <Tbody>
                   {filtered.map((r: PayrollRun) => (
                     <Tr key={r.id}>
@@ -98,14 +124,22 @@ export default function PayrollRuns() {
                       <Td>{r.pay_date ? fmt(r.pay_date) : '—'}</Td>
                       <Td>{r.employee_count}</Td>
                       <Td>{r.total_gross ? Number(r.total_gross).toLocaleString() : '—'}</Td>
+                      <Td>{r.total_deductions ? Number(r.total_deductions).toLocaleString() : '—'}</Td>
                       <Td className="font-semibold">{r.total_net ? Number(r.total_net).toLocaleString() : '—'}</Td>
                       <Td><Badge status={r.status} /></Td>
                       <Td>
                         <div className="flex items-center gap-1 justify-end">
-                          {(r.status === 'DRAFT' || r.status === 'PROCESSING') && <button onClick={() => doAction.mutate({ id: r.id, action: 'lock_run' })} className="text-xs px-2 py-1 bg-yellow-100 text-yellow-700 rounded hover:bg-yellow-200">Lock</button>}
-                          {r.status === 'LOCKED' && <button onClick={() => doAction.mutate({ id: r.id, action: 'generate_payslips' })} className="text-xs px-2 py-1 bg-gray-100 text-gray-700 rounded hover:bg-gray-200">Generate Payslips</button>}
-                          {r.status === 'LOCKED' && <button onClick={() => doAction.mutate({ id: r.id, action: 'approve' })} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200">Approve</button>}
-                          {r.status === 'APPROVED' && <button onClick={() => doAction.mutate({ id: r.id, action: 'mark_paid' })} className="text-xs px-2 py-1 bg-green-100 text-green-700 rounded hover:bg-green-200">Mark Paid</button>}
+                          {!!(r.calculation_notes.problems?.length || r.calculation_notes.warnings?.length) && (
+                            <button onClick={() => setNotesFor(r.id)} className={`text-xs px-2 py-1 rounded whitespace-nowrap ${r.calculation_notes.problems?.length ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                              {r.calculation_notes.problems?.length ? `${r.calculation_notes.problems.length} to fix` : `${r.calculation_notes.warnings?.length} to check`}
+                            </button>
+                          )}
+                          {canPrepare && ['DRAFT', 'PROCESSING'].includes(r.status) && (
+                            <button disabled={calculate.isPending} onClick={() => calculate.mutate(r.id)} className="text-xs px-2 py-1 bg-orange-100 text-orange-700 rounded hover:bg-orange-200 disabled:opacity-50">
+                              {r.status === 'DRAFT' ? 'Calculate' : 'Calculate again'}
+                            </button>
+                          )}
+                          <WorkflowActions baseUrl="/payroll/payroll-runs/" id={r.id} queryKey="payroll-runs" actions={actionsFor(r)} />
                         </div>
                       </Td>
                     </Tr>
@@ -117,6 +151,23 @@ export default function PayrollRuns() {
           )}
         </Card>
       </div>
+
+      <Modal open={!!notesFor} onClose={() => setNotesFor(null)} title="Calculation Notes" size="lg">
+        <div className="space-y-4 text-sm">
+          {!!notes?.problems?.length && (
+            <div>
+              <p className="font-semibold text-red-700">Not calculated: fix these before locking</p>
+              <ul className="mt-1 list-disc pl-5 text-gray-700 space-y-1">{notes.problems.map(p => <li key={p}>{p}</li>)}</ul>
+            </div>
+          )}
+          {!!notes?.warnings?.length && (
+            <div>
+              <p className="font-semibold text-yellow-700">Please check</p>
+              <ul className="mt-1 list-disc pl-5 text-gray-700 space-y-1">{notes.warnings.map(w => <li key={w}>{w}</li>)}</ul>
+            </div>
+          )}
+        </div>
+      </Modal>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="New Payroll Run">
         <form onSubmit={e => { e.preventDefault(); create.mutate(form) }} className="space-y-4">

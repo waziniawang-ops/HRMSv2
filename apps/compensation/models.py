@@ -7,6 +7,7 @@ class SalaryComponent(models.Model):
     CATEGORY_BASIC = 'BASIC'
     CATEGORY_HOUSING = 'HOUSING'
     CATEGORY_TRANSPORT = 'TRANSPORT'
+    CATEGORY_FOOD = 'FOOD'
     CATEGORY_UTILITY = 'UTILITY'
     CATEGORY_ALLOWANCE = 'ALLOWANCE'
     CATEGORY_OVERTIME = 'OVERTIME'
@@ -16,6 +17,7 @@ class SalaryComponent(models.Model):
         (CATEGORY_BASIC, 'Basic Pay'),
         (CATEGORY_HOUSING, 'Housing Allowance'),
         (CATEGORY_TRANSPORT, 'Transport Allowance'),
+        (CATEGORY_FOOD, 'Food Allowance'),
         (CATEGORY_UTILITY, 'Utility Allowance'),
         (CATEGORY_ALLOWANCE, 'General Allowance'),
         (CATEGORY_OVERTIME, 'Overtime Pay'),

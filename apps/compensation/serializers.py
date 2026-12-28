@@ -1,7 +1,38 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from apps.accounts.guards import ControlledFieldsMixin
 from apps.core_hr.models import Employee
 from .models import SalaryComponent, GradeBand, EmployeePackage, CompensationChange, BonusCycle, BonusAllocation
+
+
+def clean_components(items):
+    """A monthly salary split into components, checked and in the stored shape."""
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise serializers.ValidationError('Must be a list of components.')
+    known, cleaned = {str(c.pk): c for c in SalaryComponent.objects.all()}, []
+    by_code = {c.code: c for c in known.values()}
+    for item in items:
+        component = known.get(str(item.get('component_id'))) or by_code.get(item.get('code'))
+        if component is None:
+            raise serializers.ValidationError('Unknown salary component.')
+        if any(c['component_id'] == str(component.pk) for c in cleaned):
+            raise serializers.ValidationError(f'{component.name} is listed twice.')
+        try:
+            amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0).run_validation(item.get('amount'))
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError(f'{component.name}: {exc.detail[0]}')
+        cleaned.append({
+            'component_id': str(component.pk), 'code': component.code,
+            'component_name': component.name, 'amount': str(amount),
+        })
+    return cleaned
+
+
+def check_total(items, total):
+    added = sum(Decimal(str(i.get('amount') or 0)) for i in items)
+    if total is None or added != total:
+        raise serializers.ValidationError({'components': [f'The components add up to {added}, not {total}.']})
 
 
 class SalaryComponentSerializer(serializers.ModelSerializer):
@@ -44,6 +75,16 @@ class EmployeePackageSerializer(ControlledFieldsMixin, serializers.ModelSerializ
             'id', 'employee_name', 'employee_number', 'approved_by_display',
             'approved_at', 'created_by', 'created_at', 'updated_at',
         ]
+
+    def validate_components(self, items):
+        return clean_components(items)
+
+    def validate(self, data):
+        data = super().validate(data)
+        items = data.get('components', getattr(self.instance, 'components', None))
+        if items and ('components' in data or 'total_ctc' in data):
+            check_total(items, data.get('total_ctc', getattr(self.instance, 'total_ctc', None)))
+        return data
 
     def get_approved_by_display(self, obj):
         if not obj.approved_by:

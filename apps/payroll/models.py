@@ -77,6 +77,14 @@ class PayrollElement(models.Model):
 
 
 class EmployeePayrollProfile(models.Model):
+    # Left blank until someone chooses: contributions must not rest on a guess.
+    PENSION_CHOICES = [
+        ('SPK', 'SPK'),
+        ('TAP_SCP', 'TAP and SCP (deferred SPK)'),
+        ('TAP_ONLY', 'TAP only (government pensioner, 50 to 59)'),
+        ('NONE', 'None (not a citizen or permanent resident)'),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     employee = models.OneToOneField(
         'core_hr.Employee', on_delete=models.PROTECT, related_name='payroll_profile'
@@ -87,6 +95,7 @@ class EmployeePayrollProfile(models.Model):
     bank_name = models.CharField(max_length=255)
     bank_account_number = models.CharField(max_length=100)
     bank_code = models.CharField(max_length=50, blank=True)
+    pension_scheme = models.CharField(max_length=10, choices=PENSION_CHOICES, blank=True)
     is_active = models.BooleanField(default=True)
     workflow_request = models.ForeignKey(
         'workflow.WorkflowRequest', null=True, blank=True,
@@ -134,6 +143,8 @@ class PayrollRun(models.Model):
     total_deductions = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     total_net = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     employee_count = models.PositiveIntegerField(default=0)
+    # What the last calculation had to say: {problems: [], warnings: [], stale: bool}
+    calculation_notes = models.JSONField(default=dict, blank=True)
     processed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name='payroll_runs_processed'
@@ -165,6 +176,15 @@ class PayrollRun(models.Model):
 
 
 class PayslipLine(models.Model):
+    SOURCE_MANUAL = 'MANUAL'
+    SOURCE_CALCULATED = 'CALCULATED'
+    SOURCE_ADJUSTMENT = 'ADJUSTMENT'
+    SOURCE_CHOICES = [
+        (SOURCE_MANUAL, 'Entered by hand'),
+        (SOURCE_CALCULATED, 'Calculated'),
+        (SOURCE_ADJUSTMENT, 'Approved adjustment'),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     payroll_run = models.ForeignKey(PayrollRun, on_delete=models.CASCADE, related_name='lines')
     employee = models.ForeignKey('core_hr.Employee', on_delete=models.PROTECT, related_name='payslip_lines')
@@ -172,6 +192,8 @@ class PayslipLine(models.Model):
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     taxable_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     is_deduction = models.BooleanField(default=False)
+    source = models.CharField(max_length=12, choices=SOURCE_CHOICES, default=SOURCE_MANUAL)
+    note = models.CharField(max_length=255, blank=True)
 
     class Meta:
         db_table = 'payroll_payslip_line'
@@ -190,7 +212,10 @@ class Payslip(models.Model):
     gross_pay = models.DecimalField(max_digits=12, decimal_places=2)
     total_deductions = models.DecimalField(max_digits=12, decimal_places=2)
     tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # The employee's own contributions, already part of total_deductions.
     pension_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    # Paid by the company on top of the salary.
+    employer_contributions = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     net_pay = models.DecimalField(max_digits=12, decimal_places=2)
     payslip_date = models.DateField()
     is_locked = models.BooleanField(default=False)
