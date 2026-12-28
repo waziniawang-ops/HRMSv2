@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from apps.accounts.guards import IN_REVIEW
 from .models import WorkflowRule, WorkflowRequest, WorkflowStep, WorkflowComment, WorkflowHistory, WorkflowAttachment, WorkflowActor
-from .outcomes import load_record
+from .outcomes import load_record, outcome_for
 
 
 class WorkflowRuleSerializer(serializers.ModelSerializer):
@@ -64,6 +64,7 @@ class WorkflowRequestSerializer(serializers.ModelSerializer):
     workflow_code = serializers.CharField(source='workflow_rule.workflow_code', read_only=True)
     record_summary = serializers.SerializerMethodField()
     can_act = serializers.SerializerMethodField()
+    record_details = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkflowRequest
@@ -71,18 +72,28 @@ class WorkflowRequestSerializer(serializers.ModelSerializer):
             'id', 'workflow_code', 'module_code', 'object_type', 'object_id',
             'maker_user', 'maker_display', 'status', 'current_step',
             'submitted_at', 'completed_at', 'created_at', 'updated_at',
-            'record_summary', 'can_act', 'steps', 'comments', 'history',
+            'record_summary', 'can_act', 'record_details', 'steps', 'comments', 'history',
         ]
         read_only_fields = fields
 
     def to_representation(self, instance):
         self._record = load_record(instance)
+        self._can_act = self._may_decide(instance)
         return super().to_representation(instance)
 
     def get_record_summary(self, obj) -> str:
         return str(self._record) if self._record else ''
 
     def get_can_act(self, obj) -> bool:
+        return self._can_act
+
+    def get_record_details(self, obj) -> list:
+        outcome = outcome_for(obj)
+        if not (self._can_act and self._record and outcome and outcome.details):
+            return []
+        return [{'label': label, 'value': value} for label, value in outcome.details(self._record)]
+
+    def _may_decide(self, obj) -> bool:
         """Whether the person asking may decide the current step."""
         from .engine import WorkflowEngine
         request = self.context.get('request')

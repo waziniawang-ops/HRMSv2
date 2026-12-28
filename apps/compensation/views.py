@@ -40,8 +40,8 @@ class GradeBandViewSet(AuditMixin, ModelViewSet):
 class EmployeePackageViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     editable_statuses = ('DRAFT',)
     queryset = EmployeePackage.objects.select_related(
-        'employee__person', 'approved_by', 'created_by'
-    ).order_by('-effective_date')
+        'employee__person', 'approved_by', 'created_by', 'workflow_request'
+    ).prefetch_related('workflow_request__history').order_by('-effective_date')
     serializer_class = EmployeePackageSerializer
     permission_classes = [IsHRMaker]
     filterset_fields = ['employee', 'status']
