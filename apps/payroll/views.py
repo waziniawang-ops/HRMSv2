@@ -199,7 +199,8 @@ class EmployeePayrollProfileViewSet(AuditMixin, ModelViewSet):
 
 class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     editable_statuses = ('DRAFT', 'PROCESSING')
-    queryset = PayrollRun.objects.select_related('calendar', 'created_by', 'approved_by').order_by('-period_start')
+    queryset = PayrollRun.objects.select_related(
+        'calendar', 'created_by', 'approved_by').prefetch_related('prepared_by').order_by('-period_start')
     serializer_class = PayrollRunSerializer
     permission_classes = [IsPayrollStaff]
     filterset_fields = ['calendar', 'status']
@@ -207,15 +208,24 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    @transaction.atomic
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        serializer.instance.prepared_by.add(self.request.user)
+
     @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
+    @transaction.atomic
     def calculate(self, request, pk=None):
         run = calculation.calculate(self.get_object())
+        run.prepared_by.add(request.user)
         log_action(request, 'CALCULATE', 'PayrollRun', str(run.id), module='payroll')
         return Response(PayrollRunSerializer(run).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
+    @transaction.atomic
     def lock_run(self, request, pk=None):
         run = calculation.lock(self.get_object(), request.user)
+        run.prepared_by.add(request.user)
         log_action(request, 'LOCK', 'PayrollRun', str(run.id), module='payroll')
         return Response(PayrollRunSerializer(run).data)
 
@@ -235,10 +245,12 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         return Response(PayrollRunSerializer(run).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
+    @transaction.atomic
     def approve(self, request, pk=None):
-        run = self.get_object()
+        run = calculation.lock_row(self.get_object())
         if run.status != PayrollRun.STATUS_LOCKED:
             return Response({'detail': 'Only locked runs can be approved.'}, status=400)
+        calculation.require_second_person(run, request.user)
         if run.lines.exists() and not run.payslips.exists():
             return Response({'detail': 'Generate the payslips first.'}, status=400)
         run.status = PayrollRun.STATUS_APPROVED
@@ -262,6 +274,7 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         return Response(PayrollRunSerializer(run).data)
 
     @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
+    @transaction.atomic
     def copy_payslip_lines_from(self, request, pk=None):
         run = self.get_object()
         calculation.require_open(run)
@@ -290,11 +303,13 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         ]
         PayslipLine.objects.bulk_create(new_lines)
         calculation.mark_changed(run)
+        run.prepared_by.add(request.user)
         skipped = source_lines.count() - len(new_lines)
         log_action(request, 'COPY_PAYSLIP_LINES', 'PayrollRun', str(run.id), module='payroll')
         return Response({'copied': len(new_lines), 'skipped': skipped})
 
     @action(detail=True, methods=['post'], permission_classes=[IsPayrollMaker])
+    @transaction.atomic
     def generate_payslips(self, request, pk=None):
         run = self.get_object()
         if run.status not in [PayrollRun.STATUS_PROCESSING, PayrollRun.STATUS_LOCKED]:
@@ -302,6 +317,7 @@ class PayrollRunViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
 
         before = run.payslips.count()
         calculation.build_payslips(run)
+        run.prepared_by.add(request.user)
         log_action(request, 'GENERATE_PAYSLIPS', 'PayrollRun', str(run.id), module='payroll')
         return Response({'created': max(0, run.employee_count - before), 'total_employees': run.employee_count})
 
@@ -498,22 +514,29 @@ class PayslipLineViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
         if line.source == PayslipLine.SOURCE_ADJUSTMENT:
             raise ValidationError({'detail': 'This line comes from an approved adjustment.'})
 
+    def _changed(self, run):
+        calculation.mark_changed(run)
+        run.prepared_by.add(self.request.user)
+
+    @transaction.atomic
     def perform_create(self, serializer):
         super().perform_create(serializer)
-        calculation.mark_changed(serializer.instance.payroll_run)
+        self._changed(serializer.instance.payroll_run)
 
+    @transaction.atomic
     def perform_update(self, serializer):
         self._forbid_adjustment(serializer.instance)
         # A corrected line counts as entered by hand, so calculating again keeps it.
         serializer.instance.source = PayslipLine.SOURCE_MANUAL
         super().perform_update(serializer)
-        calculation.mark_changed(serializer.instance.payroll_run)
+        self._changed(serializer.instance.payroll_run)
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         self._forbid_adjustment(instance)
         run = instance.payroll_run
         super().perform_destroy(instance)
-        calculation.mark_changed(run)
+        self._changed(run)
 
 
 class PayslipViewSet(OwnRecordsMixin, AuditMixin, ModelViewSet):
@@ -561,9 +584,23 @@ class PayrollAdjustmentViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     permission_classes = [IsPayrollStaff]
     filterset_fields = ['payroll_run', 'employee', 'status']
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        calculation.require_open(serializer.validated_data['payroll_run'])
+        run = serializer.validated_data['payroll_run']
+        calculation.require_open(run)
         serializer.save(created_by=self.request.user)
+        run.prepared_by.add(self.request.user)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        serializer.instance.payroll_run.prepared_by.add(self.request.user)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        run = instance.payroll_run
+        super().perform_destroy(instance)
+        run.prepared_by.add(self.request.user)
 
     @action(detail=True, methods=['post'], permission_classes=[IsHRChecker])
     def approve(self, request, pk=None):
@@ -572,6 +609,7 @@ class PayrollAdjustmentViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
             return Response({'detail': 'Only pending adjustments can be approved.'}, status=400)
         forbid_own_record(request.user, adj.employee)
         calculation.require_open(adj.payroll_run)
+        calculation.require_second_person(adj.payroll_run, request.user)
         adj.status = PayrollAdjustment.STATUS_APPROVED
         adj.approved_by = request.user
         adj.save(update_fields=['status', 'approved_by', 'updated_at'])

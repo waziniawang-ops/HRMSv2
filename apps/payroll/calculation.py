@@ -10,7 +10,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.compensation.models import EmployeePackage, SalaryComponent
 from apps.core_hr.models import Employee
@@ -54,6 +54,12 @@ def line_kind(line):
 def require_open(run):
     if run.status not in OPEN:
         raise ValidationError({'detail': f'This run is {run.status}. Unlock it before changing it.'})
+
+
+def require_second_person(run, user):
+    """Whoever prepared a run can't also approve it, or anything in it."""
+    if run.prepared_by.filter(pk=user.pk).exists():
+        raise PermissionDenied('You helped prepare this payroll run, so someone else has to approve it.')
 
 
 def lock_row(run):

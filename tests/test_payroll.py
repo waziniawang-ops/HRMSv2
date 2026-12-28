@@ -331,3 +331,97 @@ def test_package_breakdown(person, staff):
     assert hr.post(split, {'components': items[:1]}, format='json').status_code == 400
     assert hr.post(split, {'components': items}, format='json').status_code == 200
     assert hr.post(split, {'components': items}, format='json').status_code == 400
+
+
+# ── Two people for every run ─────────────────────────────────────────────────
+
+@pytest.fixture
+def boss(person):
+    """An HR admin, who may both prepare and approve."""
+    return person('boss', 'HR_ADMIN', employee=False)
+
+
+def lock(who, run):
+    assert who.post(f'{RUNS}{run.pk}/lock_run/').status_code == 200
+
+
+def test_whoever_prepared_a_run_cannot_approve_it(run, staff, boss, person):
+    staff('ali')
+    second = person('second', 'SYSTEM_ADMIN', employee=False)
+    calculate(boss, run)
+    lock(second, run)
+    for who in (boss, second):
+        refused = who.post(f'{RUNS}{run.pk}/approve/')
+        assert refused.status_code == 403 and 'someone else' in str(refused.data)
+    run.refresh_from_db()
+    assert run.status == 'LOCKED'
+    third = person('third', 'HR_ADMIN', employee=False)
+    done = third.post(f'{RUNS}{run.pk}/approve/')
+    assert done.status_code == 200
+    assert {p['name'] for p in done.data['prepared_by']} == {'boss', 'second'}
+
+
+@pytest.mark.parametrize('change', ['line_add', 'line_edit', 'line_delete', 'adjustment', 'dates', 'copy', 'payslips'])
+def test_every_way_of_changing_a_run_counts_as_preparing_it(run, staff, officer, boss, calendar, change):
+    ali = staff('ali')
+    calculate(officer, run)
+    bonus = PayrollElement.objects.create(code='BON', name='Bonus', category='ALLOWANCE')
+    line = PayslipLine.objects.get(element__category='BASIC')
+    row = {'payroll_run': str(run.pk), 'employee': str(ali.employee.pk), 'element': str(bonus.pk), 'amount': '5'}
+    if change == 'line_add':
+        done = boss.post(f'{V}payslip-lines/', row)
+    elif change == 'line_edit':
+        done = boss.patch(f'{V}payslip-lines/{line.pk}/', {'amount': '9000'})
+    elif change == 'line_delete':
+        done = boss.delete(f'{V}payslip-lines/{line.pk}/')
+    elif change == 'adjustment':
+        done = boss.post(f'{V}payroll-adjustments/', {**row, 'reason': 'x'})
+    elif change == 'dates':
+        done = boss.patch(f'{RUNS}{run.pk}/', {'pay_date': '2026-06-30'})
+    elif change == 'payslips':
+        done = boss.post(f'{RUNS}{run.pk}/generate_payslips/')
+    else:
+        may = PayrollRun.objects.create(calendar=calendar, period_start='2026-05-01', period_end='2026-05-31')
+        PayslipLine.objects.create(payroll_run=may, employee=ali.employee, element=bonus, amount=5)
+        done = boss.post(f'{RUNS}{run.pk}/copy_payslip_lines_from/', {'source_run': str(may.pk)})
+    assert done.status_code in (200, 201, 204), done.data
+    PayrollRun.objects.filter(pk=run.pk).update(status='LOCKED')
+    assert boss.post(f'{RUNS}{run.pk}/approve/').status_code == 403
+
+
+def test_looking_and_unlocking_do_not_count_as_preparing(run, staff, officer, checker):
+    staff('ali')
+    calculate(officer, run)
+    lock(officer, run)
+    checker.get(f'{RUNS}{run.pk}/')
+    assert checker.post(f'{RUNS}{run.pk}/unlock/').status_code == 200
+    calculate(officer, run)
+    lock(officer, run)
+    assert checker.post(f'{RUNS}{run.pk}/approve/').status_code == 200
+
+
+def test_whoever_added_an_adjustment_cannot_approve_it(run, staff, boss, checker):
+    ali = staff('ali')
+    bonus = PayrollElement.objects.create(code='BON', name='Bonus', category='ALLOWANCE')
+    made = boss.post(f'{V}payroll-adjustments/', {
+        'payroll_run': str(run.pk), 'employee': str(ali.employee.pk), 'element': str(bonus.pk),
+        'amount': '500', 'reason': 'x'})
+    url = f"{V}payroll-adjustments/{made.data['id']}/approve/"
+    assert boss.post(url).status_code == 403
+    assert checker.post(url).status_code == 200
+    # Approving an adjustment is a check, not preparation.
+    calculate(boss, run)
+    lock(boss, run)
+    assert checker.post(f'{RUNS}{run.pk}/approve/').status_code == 200
+
+
+def test_the_update_finds_who_prepared_waiting_runs(run, staff, officer, boss, checker):
+    import importlib
+    from django.apps import apps as django_apps
+    staff('ali')
+    calculate(officer, run)
+    line = PayslipLine.objects.get(element__category='BASIC')
+    boss.patch(f'{V}payslip-lines/{line.pk}/', {'amount': '3000'}, format='json')
+    run.prepared_by.clear()
+    importlib.import_module('apps.payroll.migrations.0005_payrollrun_prepared_by').find_preparers(django_apps, None)
+    assert {u.username for u in run.prepared_by.all()} == {'officer', 'boss'}

@@ -16,7 +16,7 @@ All demo accounts use password: **Demo1234!**
 | Hiring Manager | `mgr_dinesh` | Recruitment (read), Workforce (team), Workflow |
 | Interviewer | `int_liwei` | Recruitment interviews + feedback only |
 | Finance Checker | `fin_rajan` | Recruitment offers (read), Workflow |
-| Payroll Officer | — | Payroll: profiles, calculate and lock runs, adjustments, payslips. An HR Checker approves. |
+| Payroll Officer | — | Payroll: profiles, calculate and lock runs, adjustments, payslips. An HR Checker approves. Nobody can approve a run they helped prepare, including HR Admin and System Admin. |
 | Talent Committee | `talent_siti` | Succession (full), Reports (succession risk) |
 | HR Performance | `perf_azlan` | Performance (full), Reports (performance) |
 | LD Officer | `ld_nurul` | Learning (full), Reports (learning compliance) |
