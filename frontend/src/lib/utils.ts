@@ -36,6 +36,7 @@ export function statusColor(status: string): string {
     FAILED: 'bg-red-100 text-red-800',
     CANCELLED: 'bg-red-100 text-red-800',
     PROBATION: 'bg-yellow-100 text-yellow-800',
+    SCHEDULED: 'bg-blue-100 text-blue-800',
     SUBMITTED: 'bg-blue-100 text-blue-800',
     YEAR_END: 'bg-purple-100 text-purple-800',
     EXCEEDS: 'bg-green-100 text-green-800',

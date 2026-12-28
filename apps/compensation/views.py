@@ -46,6 +46,11 @@ class EmployeePackageViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
     permission_classes = [IsHRMaker]
     filterset_fields = ['employee', 'status']
 
+    def get_queryset(self):
+        packages = super().get_queryset().with_stage(timezone.localdate())
+        stage = self.request.query_params.get('stage') if self.request else None
+        return packages.filter(stage=stage) if stage else packages
+
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
@@ -83,8 +88,8 @@ class EmployeePackageViewSet(FrozenRecordMixin, AuditMixin, ModelViewSet):
 
 class EmployeeSalaryListView(generics.ListAPIView):
     """
-    Read-only, one row per employee, showing their currently active
-    compensation package (if any). Distinct from EmployeePackageViewSet,
+    Read-only, one row per employee, showing the compensation package they are
+    paid today (if any) and the next approved one. Distinct from EmployeePackageViewSet,
     which lists every package record (drafts/history/superseded included).
     """
     serializer_class = EmployeeSalarySerializer
@@ -93,13 +98,16 @@ class EmployeeSalaryListView(generics.ListAPIView):
     search_fields = ['employee_number', 'person__legal_name']
 
     def get_queryset(self):
-        active_packages = EmployeePackage.objects.filter(
-            employee=OuterRef('pk'), status=EmployeePackage.STATUS_ACTIVE
-        ).order_by('-effective_date')
+        today = timezone.localdate()
+        theirs = EmployeePackage.objects.filter(employee=OuterRef('pk'))
+        current, upcoming = theirs.in_effect(today), theirs.starting_after(today)
         return Employee.objects.select_related('person', 'position', 'org_unit', 'grade').annotate(
-            current_salary=Subquery(active_packages.values('total_ctc')[:1]),
-            salary_currency=Subquery(active_packages.values('currency')[:1]),
-            salary_effective_date=Subquery(active_packages.values('effective_date')[:1]),
+            current_salary=Subquery(current.values('total_ctc')[:1]),
+            salary_currency=Subquery(current.values('currency')[:1]),
+            salary_effective_date=Subquery(current.values('effective_date')[:1]),
+            next_salary=Subquery(upcoming.values('total_ctc')[:1]),
+            next_currency=Subquery(upcoming.values('currency')[:1]),
+            next_effective_date=Subquery(upcoming.values('effective_date')[:1]),
         ).order_by('employee_number')
 
 
