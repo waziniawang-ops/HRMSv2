@@ -41,6 +41,8 @@ import Cases from '@/pages/onboarding/Cases'
 
 // Workforce
 import LeaveTypes from '@/pages/workforce/LeaveTypes'
+import Holidays from '@/pages/workforce/Holidays'
+import LeavePolicies from '@/pages/workforce/LeavePolicies'
 import LeaveBalances from '@/pages/workforce/LeaveBalances'
 import LeaveRequests from '@/pages/workforce/LeaveRequests'
 import Attendance from '@/pages/workforce/Attendance'
@@ -211,6 +213,8 @@ export default function App() {
                   <Route path="/attendance/records" element={<AttendanceRecords />} />
 
                   <Route path="/workforce/leave-types" element={<LeaveTypes />} />
+                  <Route path="/workforce/holidays" element={<Holidays />} />
+                  <Route path="/workforce/leave-policies" element={<LeavePolicies />} />
                   <Route path="/workforce/leave-balances" element={<LeaveBalances />} />
                   <Route path="/workforce/leave-requests" element={<LeaveRequests />} />
                   <Route path="/workforce/attendance" element={<Attendance />} />

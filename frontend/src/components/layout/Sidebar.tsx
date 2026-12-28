@@ -90,8 +90,10 @@ const ALL_NAV_ITEMS: NavItem[] = [
     label: 'Workforce', icon: Calendar, roles: WORKFORCE, module: 'workforce',
     children: [
       { label: 'Leave Types', path: '/workforce/leave-types', roles: ALL_HR },
+      { label: 'Leave Policies', path: '/workforce/leave-policies', roles: ALL_HR },
       { label: 'Leave Balances', path: '/workforce/leave-balances', roles: ALL_HR },
       { label: 'Leave Requests', path: '/workforce/leave-requests' },
+      { label: 'Public Holidays', path: '/workforce/holidays' },
       { label: 'Attendance', path: '/workforce/attendance' },
       { label: 'Overtime', path: '/workforce/overtime' },
       { label: 'Transfers', path: '/workforce/transfers', roles: [...ALL_HR, 'MANAGER'] },

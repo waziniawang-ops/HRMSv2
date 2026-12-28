@@ -10,11 +10,13 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Q
+from django.db.models.signals import post_delete, post_save, pre_save
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.compensation.models import EmployeePackage, SalaryComponent
 from apps.core_hr.models import Employee, SystemSetting
+from apps.workforce.holidays import local_holidays
 from apps.workforce.models import HolidayCalendarEntry, LeaveRequest, OvertimeRequest
 
 from . import brunei
@@ -117,10 +119,8 @@ class Month:
         self.total = self.working_days(self.start, self.end)
         self.components = list(SalaryComponent.objects.all())
         self.elements = Elements()
-        # Holidays of other countries' offices don't count.
-        self.holidays = set(HolidayCalendarEntry.objects.filter(
-            Q(calendar__country='') | Q(calendar__country__icontains='brunei') | Q(calendar__country__iexact='BN'),
-            calendar__is_active=True, date__range=(self.start, self.end),
+        self.holidays = set(local_holidays().filter(
+            date__range=(self.start, self.end),
         ).exclude(holiday_type=HolidayCalendarEntry.TYPE_RESTRICTED).values_list('date', flat=True))
 
     def day_type(self, day):
@@ -355,10 +355,29 @@ def calculate(run):
 
 
 def mark_changed(run):
-    """Lines were changed by hand, so contributions may no longer match them."""
+    """Lines or holidays were changed, so the calculated figures may be out of date."""
     if run.calculation_notes:
         run.calculation_notes['stale'] = True
         run.save(update_fields=['calculation_notes', 'updated_at'])
+
+
+def _holiday_changing(sender, instance, **kwargs):
+    # A holiday moved to another month affects the month it left as well.
+    instance._old_date = HolidayCalendarEntry.objects.filter(pk=instance.pk).values_list('date', flat=True).first()
+
+
+def _holiday_changed(sender, instance, **kwargs):
+    if kwargs.get('raw'):
+        return
+    for day in {getattr(instance, '_old_date', None), instance.date} - {None}:
+        for run in PayrollRun.objects.filter(status__in=OPEN, period_start__lte=day, period_end__gte=day):
+            mark_changed(run)
+
+
+def connect():
+    pre_save.connect(_holiday_changing, sender=HolidayCalendarEntry)
+    post_save.connect(_holiday_changed, sender=HolidayCalendarEntry)
+    post_delete.connect(_holiday_changed, sender=HolidayCalendarEntry)
 
 
 @transaction.atomic
@@ -409,7 +428,7 @@ def lock(run, user):
     if notes.get('problems'):
         raise ValidationError({'detail': f'Not everyone could be calculated (left out: {len(notes["problems"])}). Fix that, or make their payroll profile inactive, then calculate again.'})
     if notes.get('stale'):
-        raise ValidationError({'detail': 'Lines were changed since the last calculation. Calculate again first.'})
+        raise ValidationError({'detail': 'Lines or public holidays were changed since the last calculation. Calculate again first.'})
     if run.adjustments.filter(status=PayrollAdjustment.STATUS_PENDING).exists():
         raise ValidationError({'detail': 'Approve or reject the pending adjustments first.'})
     build_payslips(run)
